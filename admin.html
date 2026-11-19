@@ -939,6 +939,25 @@
             color: #d97706;
             border: 1px solid rgba(245, 158, 11, 0.3);
         }
+        .btn-act.edit-imei {
+            background: rgba(37, 99, 235, 0.1);
+            color: #2563eb;
+            border: 1px solid rgba(37, 99, 235, 0.28);
+            font-size: 0.72rem;
+            padding: 0.18rem 0.5rem;
+            border-radius: 6px;
+            font-weight: 800;
+            display: inline-flex;
+            align-items: center;
+            gap: 3px;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+        .btn-act.edit-imei:hover {
+            background: #2563eb;
+            color: white;
+            box-shadow: 0 2px 6px rgba(37, 99, 235, 0.3);
+        }
         .btn-act.delete {
             background: rgba(239, 68, 68, 0.12);
             color: #dc2626;
@@ -2776,10 +2795,18 @@
         <div class="modal-content" style="max-width: 480px;">
             <span class="modal-close" onclick="closeEditInventoryModal()">&times;</span>
             <h2 style="margin-bottom: 1rem; color: var(--text-main); font-size: 1.2rem;">Edit Inventory Item</h2>
-            <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 1rem;">IMEI: <span id="editInvImeiLabel" style="font-weight: 600; color: var(--text-main);"></span></p>
+            <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 1rem;">Edit phone details, IMEI number, model, storage, and prices.</p>
             
             <form id="editInventoryForm">
                 <input type="hidden" id="editInvId">
+                <div style="margin-bottom: 1rem;">
+                    <label style="display:block; margin-bottom: 0.4rem; color: #1e40af; font-size: 0.85rem; font-weight: 800;">🔢 IMEI Number (IMEI අංකය)</label>
+                    <input type="text" id="editInvImei" required placeholder="Enter 15-digit IMEI..." style="width: 100%; background: #ffffff; border: 2px solid #3b82f6; color: #0f172a; padding: 0.8rem; border-radius: 8px; font-family: monospace; font-weight: 800; font-size: 1rem; letter-spacing: 0.5px; box-sizing: border-box;">
+                    <div style="display: flex; justify-content: space-between; margin-top: 4px; font-size: 0.75rem;">
+                        <span style="color: var(--text-muted);">Original IMEI: <span id="editInvImeiLabel" style="font-family: monospace; font-weight: 700; color: #ef4444;"></span></span>
+                        <span id="editInvImeiCounter" style="font-family: monospace; color: #64748b; font-weight: 700;"></span>
+                    </div>
+                </div>
                 <div style="margin-bottom: 1rem;">
                     <label style="display:block; margin-bottom: 0.4rem; color: var(--text-muted); font-size: 0.85rem;">Stock Category / Source</label>
                     <select id="editInvCategory" style="width: 100%; background: #f3f4f6; border: 1px solid var(--border-color); color: var(--text-main); padding: 0.8rem; border-radius: 8px;">
@@ -2807,6 +2834,43 @@
                 </div>
                 
                 <button type="submit" id="editInvSubmitBtn" style="width: 100%; background: var(--success); color: white; border: none; padding: 0.95rem; border-radius: 8px; cursor: pointer; font-weight: 600;">Save Changes</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Quick Edit IMEI Modal (Dedicated Fast IMEI Editing) -->
+    <div id="quickEditImeiModal" class="modal" style="z-index: 2600;">
+        <div class="modal-content" style="max-width: 440px; border-radius: 16px; border: 1.5px solid rgba(59, 130, 246, 0.4); box-shadow: 0 10px 30px rgba(0,0,0,0.15);">
+            <span class="modal-close" onclick="closeQuickEditImeiModal()">&times;</span>
+            <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 0.6rem;">
+                <span style="font-size: 1.4rem;">🔢</span>
+                <h3 style="margin: 0; color: var(--text-main); font-size: 1.2rem; font-weight: 800;">Edit IMEI Number</h3>
+            </div>
+            <p style="color: var(--text-muted); font-size: 0.82rem; margin-bottom: 1rem; line-height: 1.4;">
+                Device: <strong id="quickEditImeiModelLabel" style="color: var(--text-main);">-</strong>
+            </p>
+
+            <form id="quickEditImeiForm" onsubmit="submitQuickEditImei(event)">
+                <input type="hidden" id="quickEditImeiDocId">
+                <div style="margin-bottom: 1.2rem;">
+                    <label style="display:block; margin-bottom: 0.4rem; color: #1e40af; font-size: 0.85rem; font-weight: 800;">
+                        Correct IMEI Number (නිවැරදි IMEI අංකය)
+                    </label>
+                    <input type="text" id="quickEditImeiInput" required autofocus placeholder="Type or scan 15-digit IMEI..." style="width: 100%; padding: 0.8rem 1rem; border: 2px solid #3b82f6; border-radius: 10px; font-family: monospace; font-weight: 800; font-size: 1.1rem; letter-spacing: 0.5px; box-sizing: border-box; outline: none; color: #0f172a; background: #fff;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 6px;">
+                        <small style="color: var(--text-muted); font-size: 0.74rem;">Current: <span id="quickEditImeiCurrentLabel" style="font-family: monospace; font-weight: 700; color: #ef4444;"></span></small>
+                        <small id="quickEditImeiLengthBadge" style="font-family: monospace; font-size: 0.74rem; color: #64748b; font-weight: 800; padding: 2px 6px; border-radius: 4px; background: #f1f5f9;">0 digits</small>
+                    </div>
+                </div>
+
+                <div style="display: flex; gap: 8px; justify-content: flex-end;">
+                    <button type="button" onclick="closeQuickEditImeiModal()" style="padding: 0.7rem 1.1rem; border-radius: 8px; border: 1px solid #cbd5e1; background: #f8fafc; font-weight: 700; font-size: 0.85rem; cursor: pointer; color: #475569;">
+                        Cancel
+                    </button>
+                    <button type="submit" id="btnSaveQuickEditImei" style="padding: 0.7rem 1.3rem; border-radius: 8px; border: none; background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%); color: white; font-weight: 800; font-size: 0.85rem; cursor: pointer; box-shadow: 0 4px 12px rgba(37,99,235,0.3);">
+                        💾 Update IMEI
+                    </button>
+                </div>
             </form>
         </div>
     </div>
@@ -5358,6 +5422,7 @@
             const fileDate = document.getElementById('adminEditFileDate')?.value;
             const entryDate = document.getElementById('adminEditEntryDate')?.value;
             const sp = document.getElementById('adminEditSp')?.value.trim();
+            const imeiVal = document.getElementById('adminEditImei')?.value.trim();
             const name = document.getElementById('adminEditCustName')?.value.trim();
             const nic = document.getElementById('adminEditCustNic')?.value.trim();
             const docFee = parseFloat(document.getElementById('adminEditDocFee')?.value) || 0;
@@ -5371,6 +5436,7 @@
                     originalDate: fileDate || sale.originalDate || sale.date,
                     entryDate: entryDate || sale.entryDate || '',
                     spNumber: sp,
+                    imei: imeiVal || sale.imei || '',
                     name: name,
                     nic: nic,
                     document: docFee,
@@ -5545,6 +5611,10 @@
                         <div>
                             <label style="font-weight: 700; color: #334155; display: block; margin-bottom: 2px;">SP Number:</label>
                             <input type="text" id="adminEditSp" value="${data.spNumber || ''}" style="width: 100%; padding: 0.45rem; border: 1px solid #cbd5e1; border-radius: 6px; font-weight: 700;">
+                        </div>
+                        <div>
+                            <label style="font-weight: 700; color: #1e40af; display: block; margin-bottom: 2px;">IMEI Number:</label>
+                            <input type="text" id="adminEditImei" value="${data.imei || ''}" style="width: 100%; padding: 0.45rem; border: 1.5px solid #3b82f6; border-radius: 6px; font-weight: 800; font-family: monospace;">
                         </div>
                         <div>
                             <label style="font-weight: 700; color: #334155; display: block; margin-bottom: 2px;">Customer Name:</label>
@@ -8936,6 +9006,81 @@
             });
         }
 
+        // Render Flat IMEI Table View
+        window.renderFlatInventoryTable = function(filteredItems) {
+            const tbody = document.getElementById('inventoryTableBody');
+            if (!tbody) return;
+            tbody.innerHTML = '';
+
+            if (!filteredItems || filteredItems.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color: var(--text-muted); padding: 2rem;">No inventory stock items matching the selected Shop / Model filter.</td></tr>';
+                return;
+            }
+
+            filteredItems.forEach((data) => {
+                const tr = document.createElement('tr');
+                const isAvail = (data.status === 'Available');
+                const safeImei = (data.imei || '').replace(/'/g, "\\'");
+                const safeModel = (data.model || '').replace(/'/g, "\\'");
+                const safeStorage = (data.storage || '').replace(/'/g, "\\'");
+                const safeCategory = (data.category || 'Main Shop (Own Buy)').replace(/'/g, "\\'");
+
+                let badge = isAvail 
+                    ? '<span class="badge badge-confirmed">Available</span>' 
+                    : '<span class="badge" style="background: rgba(239, 68, 68, 0.2); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.4);">' + (data.status || 'Sold') + '</span>';
+                
+                let location = data.shop || 'MAIN SHOP';
+                let isDialogLesi = (data.category === 'Dialog Lesi Pay');
+                let catLabel = isDialogLesi
+                    ? '<span style="color: #3b82f6; font-weight:600;">📱 Dialog Lesi Pay</span>'
+                    : '<span style="color: #10b981; font-weight:600;">🟢 Head Office Stock</span>';
+                
+                let costParts = [];
+                if (data.buyPrice && parseFloat(data.buyPrice) > 0) {
+                    costParts.push(`<span style="font-size:0.78rem; color:#ef4444; font-weight:600;">Cost: Rs. ${parseFloat(data.buyPrice).toLocaleString()}</span>`);
+                }
+                if (data.mrp && parseFloat(data.mrp) > 0) {
+                    costParts.push(`<span style="font-size:0.78rem; color:#2563eb; font-weight:600;">MRP: Rs. ${parseFloat(data.mrp).toLocaleString()}</span>`);
+                }
+                let costStr = costParts.length > 0 ? `<br>${costParts.join(' | ')}` : '';
+
+                tr.style.cursor = "pointer";
+                tr.classList.add("inventory-row");
+
+                tr.innerHTML = `
+                    <td>
+                        <div style="display: flex; align-items: center; gap: 6px;">
+                            <strong style="font-family: monospace; font-size: 0.92rem; color: #0f172a;">${data.imei || '-'}</strong>
+                            <button type="button" onclick="event.stopPropagation(); quickEditItemImei('${data.id}', '${safeImei}', '${safeModel}')" class="btn-act edit-imei" style="padding: 2px 6px; font-size: 0.72rem;" title="Edit IMEI">
+                                ✏️ Edit
+                            </button>
+                            <button type="button" onclick="event.stopPropagation(); copyImeiToClipboard('${safeImei}')" style="background:none; border:none; cursor:pointer; font-size:0.8rem; padding:0;" title="Copy IMEI">📋</button>
+                        </div>
+                    </td>
+                    <td><strong>${data.model || '-'}</strong> - <span style="color:#7c3aed; font-weight:700;">${data.storage || '-'}</span></td>
+                    <td>${catLabel}${costStr}</td>
+                    <td><span style="color: var(--accent-purple); font-weight: 700;">${location}</span></td>
+                    <td>${badge}</td>
+                    <td>
+                        <div style="display: flex; gap: 6px;">
+                            <button onclick="event.stopPropagation(); openEditInventoryModal('${data.id}', '${safeImei}', '${safeModel}', '${safeStorage}', '${safeCategory}', '${data.buyPrice || ''}', '${data.mrp || ''}')" style="background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.3); color: #d97706; cursor: pointer; padding: 4px 8px; border-radius: 6px; font-size: 0.8rem; font-weight: 700;" title="Edit All Details">
+                                ✏️
+                            </button>
+                            ${isAvail ? `
+                                <button onclick="event.stopPropagation(); openTransferModal('${data.id}', '${safeImei}', '${safeModel}')" style="background: rgba(37, 99, 235, 0.1); border: 1px solid rgba(37, 99, 235, 0.25); color: #2563eb; cursor: pointer; padding: 4px 8px; border-radius: 6px; font-size: 0.8rem; font-weight: 700;" title="Transfer Stock">
+                                    🔄
+                                </button>
+                            ` : ''}
+                            <button onclick="event.stopPropagation(); deleteInventoryItem('${data.id}', '${safeImei}')" style="background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.25); color: #dc2626; cursor: pointer; padding: 4px 8px; border-radius: 6px; font-size: 0.8rem; font-weight: 700;" title="Delete Stock">
+                                🗑️
+                            </button>
+                        </div>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        };
+
         window.currentOpenGroupKey = null;
 
         // Open Model Batch & IMEI Explorer Modal (Always uses full model items so user can switch shops in dropdown)
@@ -9316,6 +9461,7 @@
                                 <input type="checkbox" class="batch-imei-checkbox" data-id="${item.id}" data-imei="${safeImei}" data-shop="${sName}" data-avail="${isAvail ? '1' : '0'}" ${window.selectedBatchImeis && window.selectedBatchImeis.has(item.id) ? 'checked' : ''} onchange="onBatchImeiCheckboxChange(this, '${item.id}')" style="accent-color: #0284c7; width: 16px; height: 16px; cursor: pointer;">
                                 <span style="font-family: monospace; font-weight: 800; font-size: 0.88rem; color: #0f172a; letter-spacing: 0.5px;">${item.imei}</span>
                                 <button type="button" onclick="copyImeiToClipboard('${safeImei}')" style="background:none; border:none; cursor:pointer; font-size:0.8rem; padding:0;" title="Copy IMEI">📋</button>
+                                <button type="button" class="btn-act edit-imei" onclick="quickEditItemImei('${item.id}', '${safeImei}', '${safeModel}')" title="Edit IMEI Number (IMEI වෙනස් කරන්න)">✏️ Edit IMEI</button>
                                 <span style="color: #ef4444; font-weight: 700; font-size: 0.76rem;">Cost: Rs. ${buyPrice.toLocaleString()}</span>
                                 <span style="color: #cbd5e1; font-size: 0.74rem;">|</span>
                                 <span style="color: #2563eb; font-weight: 700; font-size: 0.76rem;">MRP: Rs. ${mrpPrice.toLocaleString()}</span>
@@ -9332,8 +9478,8 @@
                                         ➡️ Transfer
                                     </button>
                                 ` : ''}
-                                <button type="button" class="btn-act edit" onclick="openEditInventoryModal('${item.id}', '${safeImei}', '${safeModel}', '${safeStorage}', '${safeCategory}', '${item.buyPrice || ''}', '${item.mrp || ''}')" title="Edit Price / Details">
-                                    ✏️
+                                <button type="button" class="btn-act edit" onclick="openEditInventoryModal('${item.id}', '${safeImei}', '${safeModel}', '${safeStorage}', '${safeCategory}', '${item.buyPrice || ''}', '${item.mrp || ''}')" title="Edit IMEI / Price / Details">
+                                    ✏️ Edit All
                                 </button>
                                 <button type="button" class="btn-act delete" onclick="deleteInventoryItem('${item.id}', '${safeImei}')" title="Delete Item">
                                     🗑️
@@ -12738,9 +12884,18 @@
         // Edit Inventory Logic
         window.openEditInventoryModal = function(id, imei, model, storage, category, buyPrice, mrp) {
             document.getElementById('editInvId').value = id;
-            document.getElementById('editInvImeiLabel').innerText = imei;
-            document.getElementById('editInvModel').value = model;
-            document.getElementById('editInvStorage').value = storage;
+            const imeiInput = document.getElementById('editInvImei');
+            if (imeiInput) imeiInput.value = imei || '';
+            const imeiLabel = document.getElementById('editInvImeiLabel');
+            if (imeiLabel) imeiLabel.innerText = imei || '-';
+            const counter = document.getElementById('editInvImeiCounter');
+            if (counter) {
+                const len = (imei || '').length;
+                counter.innerText = `${len} digits`;
+                counter.style.color = len === 15 ? '#15803d' : '#64748b';
+            }
+            document.getElementById('editInvModel').value = model || '';
+            document.getElementById('editInvStorage').value = storage || '';
             document.getElementById('editInvCategory').value = category || 'Main Shop (Own Buy)';
 
             const isLesi = (category === 'Dialog Lesi Pay');
@@ -12757,11 +12912,22 @@
             }
             
             document.getElementById('editInventoryModal').style.display = 'flex';
+            setTimeout(() => document.getElementById('editInvImei')?.focus(), 100);
         };
 
         window.closeEditInventoryModal = function() {
             document.getElementById('editInventoryModal').style.display = 'none';
         };
+
+        document.getElementById('editInvImei')?.addEventListener('input', function(e) {
+            const val = (e.target.value || '').trim();
+            const len = val.length;
+            const counter = document.getElementById('editInvImeiCounter');
+            if (counter) {
+                counter.innerText = `${len} digits`;
+                counter.style.color = len === 15 ? '#15803d' : (len > 0 ? '#b45309' : '#64748b');
+            }
+        });
 
         document.getElementById('editInvCategory')?.addEventListener('change', (e) => {
             const isLesi = (e.target.value === 'Dialog Lesi Pay');
@@ -12788,6 +12954,7 @@
             btn.innerText = 'Saving...';
 
             const id = document.getElementById('editInvId').value;
+            const rawImei = (document.getElementById('editInvImei')?.value || '').trim();
             const rawModel = document.getElementById('editInvModel').value.trim();
             const rawStorage = document.getElementById('editInvStorage').value.trim();
             const normEdit = window.normalizePhoneModelAndStorage(rawModel, rawStorage);
@@ -12797,29 +12964,181 @@
             const buyPriceRaw = document.getElementById('editInvBuyPrice').value;
             const mrpRaw = document.getElementById('editInvMrp').value;
 
+            if (!rawImei) {
+                showToast("Please enter a valid IMEI number!", "warning");
+                btn.disabled = false;
+                btn.innerText = 'Save Changes';
+                return;
+            }
+
+            const currentLocal = (allInventoryItems || []).find(i => i.id === id);
+            const originalImei = currentLocal?.imei || '';
+
+            if (rawImei !== originalImei) {
+                const duplicate = (allInventoryItems || []).find(i => i.id !== id && (i.imei || '').trim().toLowerCase() === rawImei.toLowerCase() && i.status === 'Available');
+                if (duplicate) {
+                    if (!confirm(`⚠️ Warning: This IMEI (${rawImei}) already exists in inventory under "${duplicate.model}" (${duplicate.shop || 'Head Office'}).\n\nDo you want to continue saving this IMEI?`)) {
+                        btn.disabled = false;
+                        btn.innerText = 'Save Changes';
+                        return;
+                    }
+                }
+            }
+
             const isLesi = (category === 'Dialog Lesi Pay');
             const finalBuyPrice = isLesi ? 0 : (buyPriceRaw ? parseFloat(buyPriceRaw) : 0);
             const finalMrp = mrpRaw ? parseFloat(mrpRaw) : 0;
 
             try {
-                await updateDoc(doc(db, "inventory", id), {
+                const updateData = {
+                    imei: rawImei,
                     model: model,
                     storage: storage,
                     category: category,
                     buyPrice: finalBuyPrice,
                     mrp: finalMrp,
                     updatedAt: Date.now()
-                });
-                showToast("Inventory item updated successfully!", "success");
+                };
+                if (rawImei !== originalImei && originalImei) {
+                    updateData.previousImei = originalImei;
+                }
+
+                await updateDoc(doc(db, "inventory", id), updateData);
+                if (currentLocal) {
+                    Object.assign(currentLocal, updateData);
+                }
+                showToast(`✅ Inventory item ${rawImei} updated successfully!`, "success");
                 closeEditInventoryModal();
+                updateStockModelFilterDropdowns();
+                filterInventoryTable();
+                if (typeof window.refreshActiveStockBatchModal === 'function') {
+                    window.refreshActiveStockBatchModal();
+                }
             } catch (err) {
                 console.error("Error updating inventory:", err);
-                showToast("Failed to update item.", "error");
+                showToast("Failed to update item: " + err.message, "error");
             } finally {
                 btn.disabled = false;
                 btn.innerText = 'Save Changes';
             }
         });
+
+        // Dedicated Quick Edit IMEI Handlers
+        window.quickEditItemImei = function(id, currentImei, modelName) {
+            const item = (allInventoryItems || []).find(i => i.id === id);
+            const m = modelName || item?.model || 'Phone Device';
+            const s = item?.storage ? ` (${item.storage})` : '';
+
+            document.getElementById('quickEditImeiDocId').value = id;
+            document.getElementById('quickEditImeiModelLabel').innerText = `${m}${s}`;
+            document.getElementById('quickEditImeiCurrentLabel').innerText = currentImei || '-';
+            
+            const input = document.getElementById('quickEditImeiInput');
+            input.value = currentImei || '';
+            
+            const badge = document.getElementById('quickEditImeiLengthBadge');
+            if (badge) {
+                const len = (currentImei || '').length;
+                badge.innerText = `${len} digits`;
+                badge.style.color = len === 15 ? '#15803d' : '#475569';
+                badge.style.background = len === 15 ? '#dcfce7' : '#f1f5f9';
+            }
+
+            document.getElementById('quickEditImeiModal').style.display = 'flex';
+            setTimeout(() => {
+                input.focus();
+                input.select();
+            }, 100);
+        };
+
+        window.closeQuickEditImeiModal = function() {
+            document.getElementById('quickEditImeiModal').style.display = 'none';
+            document.getElementById('quickEditImeiDocId').value = '';
+            document.getElementById('quickEditImeiInput').value = '';
+        };
+
+        document.getElementById('quickEditImeiInput')?.addEventListener('input', function(e) {
+            const val = (e.target.value || '').trim();
+            const len = val.length;
+            const badge = document.getElementById('quickEditImeiLengthBadge');
+            if (badge) {
+                badge.innerText = `${len} digits`;
+                if (len === 15) {
+                    badge.style.color = '#15803d';
+                    badge.style.background = '#dcfce7';
+                } else if (len > 0) {
+                    badge.style.color = '#b45309';
+                    badge.style.background = '#fef3c7';
+                } else {
+                    badge.style.color = '#64748b';
+                    badge.style.background = '#f1f5f9';
+                }
+            }
+        });
+
+        window.submitQuickEditImei = async function(e) {
+            if (e) e.preventDefault();
+            const docId = document.getElementById('quickEditImeiDocId')?.value;
+            const newImei = (document.getElementById('quickEditImeiInput')?.value || '').trim();
+            const currentImei = (document.getElementById('quickEditImeiCurrentLabel')?.innerText || '').trim();
+
+            if (!docId) return;
+            if (!newImei) {
+                showToast("Please enter a valid IMEI number!", "warning");
+                return;
+            }
+
+            if (newImei === currentImei) {
+                showToast("IMEI is unchanged.", "info");
+                closeQuickEditImeiModal();
+                return;
+            }
+
+            // Check if another available item already uses this IMEI
+            const duplicate = (allInventoryItems || []).find(i => i.id !== docId && (i.imei || '').trim().toLowerCase() === newImei.toLowerCase() && i.status === 'Available');
+            if (duplicate) {
+                if (!confirm(`⚠️ Warning: This IMEI (${newImei}) already exists in inventory under "${duplicate.model}" (${duplicate.shop || 'Head Office'}).\n\nDo you still want to assign this IMEI?`)) {
+                    return;
+                }
+            }
+
+            const btn = document.getElementById('btnSaveQuickEditImei');
+            if (btn) {
+                btn.disabled = true;
+                btn.innerText = 'Updating...';
+            }
+
+            try {
+                await updateDoc(doc(db, "inventory", docId), {
+                    imei: newImei,
+                    previousImei: currentImei,
+                    updatedAt: Date.now()
+                });
+
+                // Update in-memory
+                const localItem = (allInventoryItems || []).find(i => i.id === docId);
+                if (localItem) {
+                    localItem.imei = newImei;
+                }
+
+                showToast(`✅ IMEI updated to ${newImei} successfully!`, "success");
+                closeQuickEditImeiModal();
+
+                updateStockModelFilterDropdowns();
+                filterInventoryTable();
+                if (typeof window.refreshActiveStockBatchModal === 'function') {
+                    window.refreshActiveStockBatchModal();
+                }
+            } catch (err) {
+                console.error("Error updating IMEI:", err);
+                showToast("Failed to update IMEI: " + err.message, "error");
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerText = '💾 Update IMEI';
+                }
+            }
+        };
 
         // Keyboard Navigation logic for Inventory List
         let selectedInventoryRowIndex = -1;
