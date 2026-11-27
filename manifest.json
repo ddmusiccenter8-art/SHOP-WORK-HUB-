@@ -1,11 +1,11 @@
 {
   "name": "Methmi Work Hub",
   "short_name": "Methmi Hub",
-  "description": "Methmi Mobile Point of Sales and Inventory System",
-  "start_url": ".",
+  "description": "Methmi Mobile Enterprise POS, Financing & Inventory Work Hub",
+  "start_url": "./",
   "display": "standalone",
-  "background_color": "#0b0f19",
-  "theme_color": "#6366f1",
+  "background_color": "#f1f5f9",
+  "theme_color": "#e50000",
   "icons": [
     {
       "src": "icon-192.png",

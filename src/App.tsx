@@ -1,0 +1,186 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  Smartphone,
+  Package,
+  Building2,
+  ClipboardCheck,
+  Store,
+  Users,
+  FileCheck2,
+  TrendingUp,
+  LogOut,
+  UserCircle2
+} from 'lucide-react';
+import { auth, onAuthStateChanged, signOut, resolveAuthUser } from './services/firebase';
+import type { AuthUser } from './types';
+import { LoginScreen } from './components/auth/LoginScreen';
+import { CashierPos } from './components/pos/CashierPos';
+import { InventoryManager } from './components/inventory/InventoryManager';
+import { BranchDashboard } from './components/branch/BranchDashboard';
+import { AdminSubmissionsManager } from './components/admin/AdminSubmissionsManager';
+import { MainProfitDashboard } from './components/admin/MainProfitDashboard';
+import { ShopDirectory } from './components/admin/ShopDirectory';
+import { StaffManager } from './components/staff/StaffManager';
+import { NicClearTracker } from './components/nic/NicClearTracker';
+
+type ActiveTab = 'pos' | 'inventory' | 'branch' | 'submissions' | 'profit' | 'shops' | 'staff' | 'nic';
+
+export const App: React.FC = () => {
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [activeTab, setActiveTab] = useState<ActiveTab>('pos');
+  const [isInitializing, setIsInitializing] = useState(true);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
+      if (firebaseUser) {
+        const resolved = await resolveAuthUser(firebaseUser);
+        setCurrentUser(resolved);
+        setActiveTab(resolved.role === 'shop' ? 'branch' : 'pos');
+      }
+      setIsInitializing(false);
+    });
+    return () => unsub();
+  }, []);
+
+  const handleLoginSuccess = (u: AuthUser) => {
+    setCurrentUser(u);
+    setActiveTab(u.role === 'shop' ? 'branch' : 'pos');
+  };
+
+  const handleLogout = async () => {
+    try {
+      await signOut(auth);
+      setCurrentUser(null);
+    } catch {
+      setCurrentUser(null);
+    }
+  };
+
+  // Filter Navigation Items based on authenticated role
+  const navItems = useMemo(() => {
+    const allItems = [
+      { id: 'pos' as const, label: 'Cashier POS', icon: Smartphone, roles: ['admin', 'cashier'] },
+      { id: 'profit' as const, label: 'Profit & Analytics', icon: TrendingUp, roles: ['admin'] },
+      { id: 'inventory' as const, label: 'Inventory Catalog', icon: Package, roles: ['admin', 'cashier'] },
+      { id: 'branch' as const, label: 'Branch Portal', icon: Building2, roles: ['admin', 'shop'] },
+      { id: 'submissions' as const, label: 'HQ Submissions', icon: ClipboardCheck, roles: ['admin'] },
+      { id: 'shops' as const, label: 'Shops Directory', icon: Store, roles: ['admin'] },
+      { id: 'staff' as const, label: 'Staff Profiles', icon: Users, roles: ['admin'] },
+      { id: 'nic' as const, label: 'NIC Clearance', icon: FileCheck2, roles: ['admin'] },
+    ];
+    if (!currentUser) return [];
+    return allItems.filter(item => item.roles.includes(currentUser.role));
+  }, [currentUser]);
+
+  if (isInitializing) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="w-10 h-10 border-4 border-red-600 border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
+
+  if (!currentUser) {
+    return <LoginScreen onLoginSuccess={handleLoginSuccess} />;
+  }
+
+  return (
+    <div className="min-h-screen flex flex-col">
+      {/* Top Navigation Bar */}
+      <header className="sticky top-0 z-40 bg-white/85 backdrop-blur-md border-b border-slate-200/80 shadow-xs print:hidden">
+        <div className="max-w-7xl mx-auto px-4">
+          {/* Top Row: Brand & User */}
+          <div className="h-14 flex items-center justify-between gap-4 border-b border-slate-100">
+            <div className="flex items-center gap-3 shrink-0">
+              <div className="w-9 h-9 bg-red-600 text-white rounded-xl flex items-center justify-center font-bold text-lg shadow-md shadow-red-500/20">
+                M
+              </div>
+              <div>
+                <div className="font-bold text-slate-900 text-sm leading-tight">METHMI WORK HUB</div>
+                <div className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Enterprise Edition</div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 shrink-0">
+              <div className="flex items-center gap-2 text-right">
+                <UserCircle2 className="w-7 h-7 text-slate-400" />
+                <div>
+                  <div className="text-xs font-bold text-slate-900">{currentUser.displayName || currentUser.email}</div>
+                  <div className="text-[10px] text-red-600 font-bold uppercase">{currentUser.role}</div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition"
+                title="Logout"
+              >
+                <LogOut className="w-5 h-5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Second Row: Full-Width Clean Navigation Tabs */}
+          <nav className="flex flex-wrap items-center gap-1.5 py-2">
+            {navItems.map(item => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => setActiveTab(item.id)}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                    isActive
+                      ? 'bg-red-600 text-white shadow-sm shadow-red-600/30'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+      </header>
+
+      {/* Preview Mode Notice (when launched via Dev Preview without Firebase login) */}
+      {currentUser.uid === 'dev-user-123' && (
+        <div className="max-w-7xl w-full mx-auto px-4 pt-4 print:hidden">
+          <div className="px-4 py-2.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-2xl text-xs flex flex-wrap items-center justify-between gap-2">
+            <span>
+              <strong>Preview Mode (UI Shell):</strong> Sign in with your Firebase email &amp; password to sync live Firestore records.
+            </span>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-bold transition"
+            >
+              Go to Sign In
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Main Content Area */}
+      <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8">
+        {activeTab === 'pos' && <CashierPos cashierName={currentUser.displayName || 'Cashier'} />}
+        {activeTab === 'profit' && <MainProfitDashboard />}
+        {activeTab === 'inventory' && <InventoryManager />}
+        {activeTab === 'branch' && <BranchDashboard currentShopName={currentUser.shopName} isHeadOfficeAdminView={currentUser.role === 'admin'} />}
+        {activeTab === 'submissions' && <AdminSubmissionsManager />}
+        {activeTab === 'shops' && <ShopDirectory />}
+        {activeTab === 'staff' && <StaffManager />}
+        {activeTab === 'nic' && <NicClearTracker />}
+      </main>
+
+      {/* Footer */}
+      <footer className="border-t border-slate-200/80 bg-white/60 py-4 text-center text-xs text-slate-400 print:hidden">
+        Methmi Mobile (Pvt) Ltd &bull; Work Hub System &bull; Periyapalam, Serunuwara
+      </footer>
+    </div>
+  );
+};
+
+export default App;

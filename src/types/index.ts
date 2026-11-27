@@ -1,0 +1,186 @@
+export interface InventoryItem {
+  id: string;
+  brand: string;
+  model: string;
+  storage: string;
+  color?: string;
+  imei: string;
+  imei2?: string;
+  buyPrice: number;
+  mrp: number;
+  status: 'Available' | 'Allocated' | 'Sold' | 'Loan Sold' | 'Cash Sold' | string;
+  currentLocation: string; // normalized from shop || currentLocation
+  shop?: string;
+  category?: string;
+  allocatedTo?: string;
+  allocatedDate?: string;
+  batchName?: string;
+  createdAt: string;
+  timestampMs: number;
+  soldDate?: string;
+  saleDocId?: string;
+  notes?: string;
+}
+
+export interface SaleSubmission {
+  id: string;
+  shopId: string; // email in legacy, or id
+  shopName: string; // resolved display name
+  customerName: string;
+  customerNic: string;
+  customerPhone: string;
+  model: string;
+  storage?: string;
+  color?: string;
+  imei: string;
+  imei2?: string;
+  loanType: 'Dialog Lesi Pay' | 'Fintrex' | 'Pure Loan' | 'Cash Sale' | 'Loan' | string;
+  saleType?: string;
+  loanAmount: number;
+  mrp: number;
+  buyPrice?: number;
+  downPayment: number;
+  docFee?: number;
+  document?: number;
+  settlement?: number;
+  cashSalePrice?: number;
+  shopCommission?: number;
+  headOfficeDue?: number;
+  stockSource?: 'HO' | 'Head Office' | 'Shop' | string;
+  staffName?: string;
+  staffFee?: number;
+  staffPaid?: boolean;
+  staffPaidAt?: string;
+  status: 'pending' | 'paid' | 'rejected' | 'correction_requested';
+  rawStatus?: string;
+  paymentStatus?: string;
+  nicClearStatus?: string;
+  nicClearReason?: string;
+  oldSpNumber?: string;
+  newSpNumber?: string;
+  correctionReason?: string;
+  inventoryDocId?: string;
+  systemDate: string;
+  timestampMs: number;
+  originalDate?: string;
+  settledAt?: string;
+  settledBy?: string;
+  notes?: string;
+  spNumber?: string;
+}
+
+export interface RegisteredShop {
+  id: string;
+  shopName: string;
+  name?: string;
+  ownerName: string;
+  email: string;
+  phone: string;
+  address?: string;
+  location?: string;
+  profitPercentage: number;
+  shopOwnPercent?: number;
+  hoPercent?: number;
+  loanCommission: number;
+  role?: 'shop' | 'headoffice_cashier' | string;
+  isCashier?: boolean;
+  status: 'active' | 'inactive';
+  createdAt: string;
+}
+
+export interface MainShopSaleItem {
+  imei: string;
+  imei2?: string;
+  model: string;
+  storage?: string;
+  color?: string;
+  mrp: number;
+  buyPrice?: number;
+  discount?: number;
+  finalPrice: number;
+  inventoryDocId?: string;
+}
+
+export interface MainShopSale {
+  id: string;
+  invoiceNumber: string;
+  saleType?: 'Cash Sale' | 'Dialog Lesi Pay' | 'Fintrex Loan' | string;
+  source?: string;
+  customerName: string;
+  customerNic?: string;
+  customerPhone?: string;
+  items: MainShopSaleItem[];
+  paymentMethod: 'Cash' | 'Card' | 'Bank Transfer' | 'Dialog Lesi Pay' | 'Multiple' | string;
+  totalMrp: number;
+  totalDiscount: number;
+  netTotal: number;
+  netProfit?: number;
+  downPayment?: number;
+  docFee?: number;
+  staffName?: string;
+  staffFee?: number;
+  staffPaid?: boolean;
+  staffPaidAt?: string;
+  nicClearStatus?: string;
+  nicClearReason?: string;
+  oldSpNumber?: string;
+  newSpNumber?: string;
+  spNumber?: string;
+  cashPaid: number;
+  changeAmount: number;
+  cashierName: string;
+  branch: string;
+  timestamp: string;
+  timestampMs: number;
+  date: string;
+  notes?: string;
+}
+
+export interface StaffProfile {
+  id: string;
+  name: string;
+  initials: string;
+  phone?: string;
+  defaultFee: number;
+  active: boolean;
+  totalActivations?: number;
+  pendingFee?: number;
+  paidFee?: number;
+}
+
+export interface NicClearItem {
+  id: string;
+  sourceCollection: 'nic_clear' | 'sales' | 'main_shop_sales';
+  customerName: string;
+  customerNic: string;
+  phone?: string;
+  model: string;
+  imei: string;
+  oldSpNumber: string;
+  newSpNumber?: string;
+  reason: string;
+  status: 'pending' | 'cleared' | 'rejected';
+  createdAt: string;
+  clearedAt?: string;
+  notes?: string;
+}
+
+export type UserRole = 'admin' | 'shop' | 'cashier';
+
+export interface AuthUser {
+  uid: string;
+  email: string | null;
+  displayName?: string | null;
+  role: UserRole;
+  shopName?: string;
+  shopId?: string;
+}
+
+export interface SettlementPosition {
+  totalLoansIssued: number;
+  totalPaidSettlement: number;
+  totalPendingSettlement: number;
+  downPaymentCollected: number;
+  docFeeCollected: number;
+  netBalanceDueToHq: number;
+}

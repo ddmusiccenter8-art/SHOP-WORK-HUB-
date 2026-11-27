@@ -1,0 +1,147 @@
+import { initializeApp, getApps, getApp } from 'firebase/app';
+import {
+  getFirestore,
+  collection,
+  doc,
+  getDocs,
+  getDoc,
+  setDoc,
+  addDoc,
+  updateDoc,
+  deleteDoc,
+  query,
+  where,
+  orderBy,
+  limit,
+  onSnapshot,
+  runTransaction,
+  writeBatch
+} from 'firebase/firestore';
+import {
+  getAuth,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  signOut,
+  onAuthStateChanged,
+  type User
+} from 'firebase/auth';
+import type { AuthUser } from '../types';
+import { normalizeShop } from '../utils';
+
+const firebaseConfig = {
+  apiKey: "AIzaSyDdSMDIj4Tlt5sRB0Qjnmm1rQRTGKpN7zs",
+  authDomain: "methmi-work-hub.firebaseapp.com",
+  projectId: "methmi-work-hub",
+  storageBucket: "methmi-work-hub.firebasestorage.app",
+  messagingSenderId: "786539502768",
+  appId: "1:786539502768:web:171f0b674108a8555bef75"
+};
+
+const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
+const secondaryApp = getApps().some(a => a.name === 'Secondary')
+  ? getApp('Secondary')
+  : initializeApp(firebaseConfig, 'Secondary');
+
+export const auth = getAuth(app);
+export const secondaryAuth = getAuth(secondaryApp);
+export const db = getFirestore(app);
+
+const ADMIN_EMAILS = [
+  'admin@methmi.com',
+  'methmimobilepvtltd@gmail.com',
+  'ddmusiccenter8@gmail.com'
+];
+
+/**
+ * Resolves a Firebase Auth User into an application AuthUser with role and shop binding.
+ */
+export async function resolveAuthUser(firebaseUser: User): Promise<AuthUser> {
+  const userEmail = (firebaseUser.email || '').trim().toLowerCase();
+  const isAdmin = userEmail.includes('admin') || ADMIN_EMAILS.includes(userEmail);
+
+  let isCashier = userEmail.includes('cashier') || userEmail.includes('pos');
+  let shopName: string | undefined;
+  let shopId: string | undefined;
+
+  if (!isAdmin && userEmail) {
+    try {
+      const shopQ = query(collection(db, 'registered_shops'), where('email', '==', userEmail));
+      let shopSnap = await getDocs(shopQ);
+
+      // Fallback in case legacy record stored mixed-case email
+      if (shopSnap.empty && firebaseUser.email && firebaseUser.email.trim() !== userEmail) {
+        shopSnap = await getDocs(
+          query(collection(db, 'registered_shops'), where('email', '==', firebaseUser.email.trim()))
+        );
+      }
+
+      if (!shopSnap.empty) {
+        const shopDoc = shopSnap.docs[0];
+        const normalized = normalizeShop(shopDoc.id, shopDoc.data() as Record<string, unknown>);
+        shopName = normalized.shopName;
+        shopId = normalized.id;
+        if (normalized.isCashier) isCashier = true;
+      }
+    } catch (err) {
+      console.warn("Shop profile lookup warning:", err);
+    }
+  }
+
+  const role = isAdmin ? 'admin' : isCashier ? 'cashier' : 'shop';
+  return {
+    uid: firebaseUser.uid,
+    email: firebaseUser.email,
+    displayName: firebaseUser.displayName || shopName || (isAdmin ? 'HQ Administrator' : isCashier ? 'POS Cashier' : 'Branch Staff'),
+    role,
+    shopName,
+    shopId,
+  };
+}
+
+/**
+ * Creates a Firebase Auth login for a shop or cashier using the secondary Auth instance
+ * so the active Head Office Admin session is never interrupted.
+ */
+export async function createShopAuthAccount(email: string, password: string): Promise<{ created: boolean; note?: string }> {
+  try {
+    await createUserWithEmailAndPassword(secondaryAuth, email.trim().toLowerCase(), password);
+    await signOut(secondaryAuth).catch(() => {});
+    return { created: true };
+  } catch (err: unknown) {
+    const code = (err as { code?: string })?.code;
+    if (code === 'auth/email-already-in-use') {
+      return { created: false, note: 'Login email already exists in Firebase Auth; profile updated.' };
+    }
+    throw err;
+  }
+}
+
+export const collections = {
+  sales: collection(db, 'sales'),
+  inventory: collection(db, 'inventory'),
+  registeredShops: collection(db, 'registered_shops'),
+  mainShopSales: collection(db, 'main_shop_sales'),
+  staffProfiles: collection(db, 'staff_profiles'),
+  nicClear: collection(db, 'nic_clear'),
+};
+
+export {
+  collection,
+  doc,
+  getDocs,
+  getDoc,
+  setDoc,
+  addDoc,
+  updateDoc,
+  deleteDoc,
+  query,
+  where,
+  orderBy,
+  limit,
+  onSnapshot,
+  runTransaction,
+  writeBatch,
+  signInWithEmailAndPassword,
+  signOut,
+  onAuthStateChanged
+};

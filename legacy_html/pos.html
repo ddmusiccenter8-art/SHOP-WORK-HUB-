@@ -1,0 +1,3201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Methmi Work Hub | Cashier POS</title>
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#e50000">
+    <link rel="apple-touch-icon" href="icon-192.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Noto+Sans+Sinhala:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/html5-qrcode"></script>
+
+    <style>
+        :root {
+            --primary: #e50000;
+            --primary-hover: #cc0000;
+            --primary-light: rgba(229, 0, 0, 0.08);
+            --bg-color: #f4f6f8;
+            --card-bg: #ffffff;
+            --text-main: #1f2937;
+            --text-muted: #6b7280;
+            --border-color: #e5e7eb;
+            --success: #10b981;
+            --success-light: rgba(16, 185, 129, 0.1);
+            --warning: #f59e0b;
+            --warning-light: rgba(245, 158, 11, 0.1);
+            --info: #2563eb;
+            --info-light: rgba(37, 99, 235, 0.08);
+            --danger: #ef4444;
+            --purple: #7c3aed;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Inter', 'Noto Sans Sinhala', sans-serif;
+        }
+
+        html, body {
+            width: 100%;
+            overflow-x: hidden;
+        }
+
+        body {
+            background: var(--bg-color);
+            color: var(--text-main);
+            min-height: 100vh;
+            padding: 0.5rem 0.75rem;
+            font-size: 13.5px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        /* Top Header */
+        .header {
+            width: 100%;
+            max-width: 1360px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 0.65rem;
+            background: var(--card-bg);
+            backdrop-filter: blur(12px);
+            padding: 0.55rem 0.95rem;
+            border-radius: 12px;
+            border: 1px solid var(--border-color);
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.03);
+            flex-wrap: wrap;
+            gap: 0.6rem;
+        }
+
+        .brand-block {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .brand-icon {
+            width: 38px;
+            height: 38px;
+            background: linear-gradient(135deg, var(--primary), #ff3333);
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 4px 12px rgba(229, 0, 0, 0.3);
+            color: white;
+            flex-shrink: 0;
+        }
+
+        .brand-title h1 {
+            font-size: 1.12rem;
+            font-weight: 800;
+            color: var(--text-main);
+            line-height: 1.2;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .brand-title h1 span.pos-tag {
+            background: var(--primary);
+            color: white;
+            font-size: 0.68rem;
+            padding: 2px 7px;
+            border-radius: 5px;
+            letter-spacing: 0.5px;
+            font-weight: 800;
+        }
+
+        .brand-subtitle {
+            font-size: 0.72rem;
+            color: var(--text-muted);
+            font-weight: 500;
+        }
+
+        .header-controls {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .badge-branch {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            background: var(--info-light);
+            border: 1.5px solid rgba(37, 99, 235, 0.3);
+            color: var(--info);
+            padding: 0.32rem 0.65rem;
+            border-radius: 8px;
+            font-size: 0.78rem;
+            font-weight: 700;
+        }
+
+        .badge-connection {
+            font-size: 0.74rem;
+            padding: 0.32rem 0.65rem;
+            border-radius: 999px;
+            background: var(--success-light);
+            color: #059669;
+            border: 1px solid rgba(16, 185, 129, 0.35);
+            font-weight: 700;
+        }
+
+        .logout-btn {
+            background: rgba(239, 68, 68, 0.1);
+            border: 1.5px solid rgba(239, 68, 68, 0.3);
+            color: #dc2626;
+            padding: 0.35rem 0.75rem;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 700;
+            font-size: 0.78rem;
+            transition: all 0.2s ease;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .logout-btn:hover {
+            background: #ef4444;
+            color: white;
+            border-color: #ef4444;
+        }
+
+        /* Tabs Navigation */
+        .tabs {
+            margin-bottom: 0.65rem;
+            display: flex;
+            gap: 0.4rem;
+            width: 100%;
+            max-width: 1360px;
+            border-bottom: 2px solid var(--border-color);
+            padding-bottom: 1px;
+            flex-wrap: wrap;
+        }
+
+        .tab {
+            padding: 0.5rem 1.15rem;
+            background: #ffffff;
+            border-radius: 10px 10px 0 0;
+            cursor: pointer;
+            font-weight: 700;
+            font-size: 0.84rem;
+            border: 1px solid var(--border-color);
+            border-bottom: none;
+            color: var(--text-muted);
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            user-select: none;
+        }
+
+        .tab:hover {
+            background: #f8fafc;
+            color: var(--text-main);
+        }
+
+        .tab.active {
+            background: var(--card-bg);
+            color: var(--primary);
+            border-top: 3px solid var(--primary);
+            box-shadow: 0 -3px 10px rgba(229, 0, 0, 0.06);
+        }
+
+        .tab-badge {
+            background: #f1f5f9;
+            color: var(--text-main);
+            font-size: 0.68rem;
+            padding: 1px 6px;
+            border-radius: 999px;
+            font-weight: 800;
+        }
+
+        .tab.active .tab-badge {
+            background: var(--primary-light);
+            color: var(--primary);
+        }
+
+        /* Views */
+        .view {
+            display: none;
+            width: 100%;
+            max-width: 1360px;
+        }
+
+        .view.active {
+            display: block;
+            animation: fadeIn 0.2s ease;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(4px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* POS Grid Layout - Auto Responsive for PC, Tablet & Mobile */
+        .pos-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
+            gap: 0.75rem;
+            align-items: start;
+            width: 100%;
+        }
+
+        @media (max-width: 960px) {
+            .pos-grid {
+                grid-template-columns: minmax(0, 1fr);
+                gap: 0.65rem;
+            }
+        }
+
+        /* Compact Panels */
+        .panel {
+            background: var(--card-bg);
+            border-radius: 12px;
+            border: 1px solid var(--border-color);
+            padding: 0.85rem 1rem;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.02);
+            margin-bottom: 0.65rem;
+            box-sizing: border-box;
+            width: 100%;
+        }
+
+        .panel-title {
+            font-size: 0.98rem;
+            font-weight: 800;
+            color: var(--text-main);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 0.7rem;
+            padding-bottom: 0.45rem;
+            border-bottom: 1px solid #f1f5f9;
+        }
+
+        /* Form Inputs */
+        .form-row {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.6rem;
+            margin-bottom: 0.6rem;
+        }
+
+        @media (max-width: 600px) {
+            .form-row {
+                grid-template-columns: minmax(0, 1fr);
+                gap: 0.45rem;
+                margin-bottom: 0.45rem;
+            }
+        }
+
+        .form-group {
+            margin-bottom: 0.6rem;
+        }
+
+        .form-group label {
+            display: block;
+            font-size: 0.76rem;
+            font-weight: 700;
+            color: var(--text-muted);
+            margin-bottom: 0.2rem;
+        }
+
+        .form-group input,
+        .form-group select,
+        .form-group textarea {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 0.45rem 0.65rem;
+            background: #ffffff;
+            border: 1.5px solid var(--border-color);
+            border-radius: 7px;
+            color: var(--text-main);
+            font-size: 0.84rem;
+            font-weight: 600;
+            transition: all 0.2s ease;
+        }
+
+        .form-group input:focus,
+        .form-group select:focus,
+        .form-group textarea:focus {
+            outline: none;
+            border-color: var(--primary);
+            box-shadow: 0 0 0 2px rgba(229, 0, 0, 0.12);
+        }
+
+        /* IMEI Scan & Verification Card */
+        .imei-box {
+            background: linear-gradient(135deg, rgba(229, 0, 0, 0.03) 0%, rgba(37, 99, 235, 0.03) 100%);
+            border: 1.5px dashed rgba(229, 0, 0, 0.35);
+            border-radius: 10px;
+            padding: 0.75rem 0.85rem;
+            margin-bottom: 0.65rem;
+            position: relative;
+            box-sizing: border-box;
+            width: 100%;
+        }
+
+        .imei-input-wrap {
+            display: flex;
+            gap: 0.45rem;
+            margin-top: 0.35rem;
+        }
+
+        .imei-input-wrap input {
+            flex: 1;
+            min-width: 0;
+            box-sizing: border-box;
+            padding: 0.55rem 0.75rem;
+            font-size: 0.95rem;
+            font-weight: 800;
+            font-family: 'JetBrains Mono', monospace;
+            border: 2px solid #93c5fd;
+            border-radius: 7px;
+            letter-spacing: 0.5px;
+        }
+
+        .btn-scan {
+            background: linear-gradient(135deg, var(--info), #1d4ed8);
+            color: white;
+            border: none;
+            padding: 0 0.95rem;
+            border-radius: 7px;
+            font-weight: 700;
+            cursor: pointer;
+            font-size: 0.8rem;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            white-space: nowrap;
+            box-shadow: 0 2px 8px rgba(37, 99, 235, 0.25);
+            transition: all 0.2s;
+        }
+
+        .btn-scan:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);
+        }
+
+        .verified-card {
+            margin-top: 0.6rem;
+            background: #ffffff;
+            border-radius: 8px;
+            border: 1.5px solid var(--success);
+            padding: 0.6rem 0.85rem;
+            box-shadow: 0 2px 8px rgba(16, 185, 129, 0.1);
+            animation: fadeIn 0.2s ease;
+        }
+
+        .verified-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 4px;
+        }
+
+        .verified-badge {
+            background: var(--success-light);
+            color: #047857;
+            font-size: 0.72rem;
+            font-weight: 800;
+            padding: 2px 6px;
+            border-radius: 5px;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .verified-title {
+            font-size: 0.96rem;
+            font-weight: 800;
+            color: var(--text-main);
+        }
+
+        .verified-price {
+            font-size: 1.25rem;
+            font-weight: 900;
+            color: #059669;
+        }
+
+        .rejection-banner {
+            margin-top: 0.5rem;
+            background: rgba(239, 68, 68, 0.1);
+            border: 1.5px solid rgba(239, 68, 68, 0.35);
+            color: #dc2626;
+            padding: 0.5rem 0.75rem;
+            border-radius: 8px;
+            font-size: 0.78rem;
+            font-weight: 700;
+            display: none;
+            align-items: center;
+            gap: 6px;
+        }
+
+        /* Payment Summary Box - Strictly Contained & Non-Overflowing */
+        .payment-box {
+            background: #f8fafc;
+            border: 1.5px solid var(--border-color);
+            border-radius: 10px;
+            padding: 0.7rem 0.85rem;
+            margin-bottom: 0.65rem;
+            box-sizing: border-box;
+            width: 100%;
+            overflow: hidden;
+        }
+
+        .pay-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 0.35rem;
+            font-size: 0.82rem;
+            width: 100%;
+            box-sizing: border-box;
+        }
+
+        .pay-row .pay-input-wrap {
+            width: 135px;
+            max-width: 48%;
+            flex-shrink: 0;
+            box-sizing: border-box;
+        }
+
+        .pay-row input {
+            width: 100% !important;
+            max-width: 100% !important;
+            box-sizing: border-box !important;
+            padding: 0.38rem 0.55rem !important;
+            background: #ffffff !important;
+            border: 1.5px solid var(--border-color) !important;
+            border-radius: 7px !important;
+            color: var(--text-main) !important;
+            font-size: 0.9rem !important;
+            font-weight: 800 !important;
+            text-align: right !important;
+            outline: none !important;
+            transition: all 0.2s ease !important;
+        }
+
+        .pay-row input:focus {
+            border-color: var(--primary) !important;
+            box-shadow: 0 0 0 2px rgba(229, 0, 0, 0.15) !important;
+        }
+
+        .pay-row.total {
+            border-top: 1.5px dashed #cbd5e1;
+            padding-top: 0.45rem;
+            margin-top: 0.35rem;
+            font-size: 1rem;
+            font-weight: 900;
+            color: var(--text-main);
+        }
+
+        .pay-row.change {
+            background: rgba(16, 185, 129, 0.12);
+            padding: 0.45rem 0.65rem;
+            border-radius: 7px;
+            font-weight: 800;
+            color: #047857;
+            margin-bottom: 0;
+            margin-top: 0.35rem;
+            font-size: 0.82rem;
+        }
+
+        .btn-submit-sale {
+            width: 100%;
+            background: linear-gradient(135deg, var(--primary) 0%, #b91c1c 100%);
+            color: white;
+            border: none;
+            padding: 0.75rem 1.2rem;
+            border-radius: 10px;
+            font-size: 0.95rem;
+            font-weight: 800;
+            cursor: pointer;
+            box-shadow: 0 4px 14px rgba(229, 0, 0, 0.3);
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .btn-submit-sale:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 6px 18px rgba(229, 0, 0, 0.4);
+        }
+
+        .btn-submit-sale:disabled {
+            background: #94a3b8;
+            cursor: not-allowed;
+            transform: none;
+            box-shadow: none;
+        }
+
+        /* Stock Quick-Select Line-by-Line Strips (Right Column) */
+        .stock-search-wrap {
+            margin-bottom: 0.5rem;
+            display: flex;
+            gap: 0.35rem;
+        }
+
+        .stock-search-wrap input {
+            flex: 1;
+            min-width: 0;
+            padding: 0.4rem 0.6rem;
+            border: 1.5px solid var(--border-color);
+            border-radius: 7px;
+            font-size: 0.78rem;
+            box-sizing: border-box;
+        }
+
+        .stock-search-wrap select {
+            max-width: 130px;
+            padding: 0.4rem 0.5rem;
+            font-size: 0.78rem;
+            font-weight: 600;
+            border-radius: 7px;
+            border: 1.5px solid var(--border-color);
+            background: white;
+            box-sizing: border-box;
+        }
+
+        .stock-list-container {
+            max-height: 520px;
+            overflow-y: auto;
+            padding-right: 2px;
+        }
+
+        /* Line-by-line stock item row */
+        .stock-item-row {
+            background: #ffffff;
+            border: 1px solid var(--border-color);
+            border-radius: 7px;
+            padding: 0.35rem 0.55rem;
+            margin-bottom: 0.3rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            cursor: pointer;
+            transition: all 0.15s ease;
+            box-sizing: border-box;
+        }
+
+        .stock-item-row:hover {
+            background: #f0fdf4;
+            border-color: #10b981;
+            transform: translateX(1px);
+        }
+
+        .stock-row-info {
+            min-width: 0;
+            flex: 1;
+        }
+
+        .stock-row-top {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .stock-row-model {
+            font-size: 0.8rem;
+            font-weight: 700;
+            color: var(--text-main);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .stock-row-storage {
+            font-size: 0.68rem;
+            font-weight: 700;
+            color: #2563eb;
+            background: rgba(37, 99, 235, 0.08);
+            padding: 1px 4px;
+            border-radius: 4px;
+            flex-shrink: 0;
+        }
+
+        .stock-row-sub {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 0.69rem;
+            color: var(--text-muted);
+            margin-top: 1px;
+        }
+
+        .stock-row-imei {
+            font-family: 'JetBrains Mono', monospace;
+            font-weight: 600;
+            color: #334155;
+            background: #f1f5f9;
+            padding: 0 4px;
+            border-radius: 3px;
+            font-size: 0.7rem;
+        }
+
+        .stock-row-cat {
+            font-size: 0.65rem;
+            color: #059669;
+            background: rgba(16, 185, 129, 0.08);
+            padding: 0 4px;
+            border-radius: 3px;
+            border: 1px solid rgba(16, 185, 129, 0.2);
+            white-space: nowrap;
+        }
+
+        .stock-row-actions {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-shrink: 0;
+        }
+
+        .stock-row-price {
+            font-size: 0.82rem;
+            font-weight: 800;
+            color: #059669;
+            white-space: nowrap;
+        }
+
+        .btn-pick-sale-sm, .btn-pick-sale {
+            background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+            color: white;
+            border: none;
+            padding: 0.25rem 0.55rem;
+            border-radius: 6px;
+            font-weight: 700;
+            font-size: 0.72rem;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: all 0.15s ease;
+        }
+
+        .btn-pick-sale-sm:hover, .btn-pick-sale:hover {
+            background: #047857;
+            transform: scale(1.03);
+        }
+
+        /* Stock Table View (Tab 2) */
+        .table-responsive {
+            width: 100%;
+            overflow-x: auto;
+            border-radius: 10px;
+            border: 1px solid var(--border-color);
+            background: white;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: left;
+            font-size: 0.82rem;
+        }
+
+        thead {
+            background: #f8fafc;
+            border-bottom: 2px solid var(--border-color);
+        }
+
+        th {
+            padding: 0.55rem 0.75rem;
+            font-weight: 700;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            font-size: 0.72rem;
+            letter-spacing: 0.5px;
+        }
+
+        td {
+            padding: 0.55rem 0.75rem;
+            border-bottom: 1px solid var(--border-color);
+            color: var(--text-main);
+        }
+
+        tr:hover td {
+            background: #f8fafc;
+        }
+
+        /* Stat Cards */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 0.75rem;
+            margin-bottom: 1rem;
+        }
+
+        .stat-card {
+            background: var(--card-bg);
+            border-radius: 12px;
+            padding: 0.85rem 1rem;
+            border: 1.5px solid var(--border-color);
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.02);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .stat-card h3 {
+            font-size: 0.72rem;
+            font-weight: 800;
+            text-transform: uppercase;
+            color: var(--text-muted);
+            margin-bottom: 0.25rem;
+            letter-spacing: 0.5px;
+        }
+
+        .stat-card p.stat-val {
+            font-size: 1.35rem;
+            font-weight: 900;
+            color: var(--text-main);
+            margin: 0;
+        }
+
+        .stat-card span.stat-sub {
+            font-size: 0.7rem;
+            color: var(--text-muted);
+            font-weight: 600;
+            display: block;
+            margin-top: 2px;
+        }
+
+        /* Modal Overlay */
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(15, 23, 42, 0.65);
+            backdrop-filter: blur(4px);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+            padding: 1rem;
+        }
+
+        .modal-card {
+            background: #ffffff;
+            border-radius: 16px;
+            max-width: 820px;
+            width: 96%;
+            max-height: 92vh;
+            overflow-y: auto;
+            box-shadow: 0 20px 40px -10px rgba(0, 0, 0, 0.35);
+            padding: 1.25rem 1.5rem;
+            position: relative;
+        }
+
+        /* Printable Tax Invoice Styles (Matching Official SPM Solution & Methmi Mobile Format) */
+        .tax-invoice-container {
+            background: #ffffff;
+            color: #111827;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            padding: 1.2rem 1.4rem;
+            border-radius: 8px;
+            box-sizing: border-box;
+            width: 100%;
+        }
+
+        .inv-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 1.5rem;
+        }
+
+        .inv-brand-left {
+            display: flex;
+            align-items: center;
+        }
+
+        .inv-logo-wrap {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .inv-brand-title {
+            font-size: 1.15rem;
+            font-weight: 900;
+            color: #0f172a;
+            letter-spacing: -0.3px;
+            line-height: 1.15;
+            margin: 0;
+        }
+
+        .inv-brand-tagline {
+            font-size: 0.65rem;
+            font-weight: 700;
+            color: #64748b;
+            letter-spacing: 0.8px;
+            margin-top: 2px;
+        }
+
+        .inv-branch-right {
+            text-align: right;
+            font-size: 0.78rem;
+            line-height: 1.35;
+            color: #1e293b;
+        }
+
+        .inv-branch-title {
+            font-size: 1.25rem;
+            font-weight: 900;
+            color: #000000;
+            margin: 0 0 2px 0;
+            letter-spacing: -0.2px;
+        }
+
+        .inv-branch-line {
+            font-size: 0.76rem;
+            font-weight: 600;
+            color: #334155;
+        }
+
+        .inv-divider {
+            height: 1px;
+            background: #cbd5e1;
+            margin: 0.9rem 0;
+        }
+
+        .inv-meta-grid {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            margin-bottom: 1rem;
+            gap: 1.5rem;
+        }
+
+        .inv-billed-to {
+            flex: 1;
+        }
+
+        .inv-section-label {
+            font-size: 0.75rem;
+            font-weight: 800;
+            color: #64748b;
+            margin-bottom: 3px;
+            letter-spacing: 0.5px;
+        }
+
+        .inv-cust-name {
+            font-size: 0.95rem;
+            font-weight: 800;
+            color: #0f172a;
+            line-height: 1.25;
+            margin-bottom: 3px;
+        }
+
+        .inv-cust-detail {
+            font-size: 0.82rem;
+            font-weight: 600;
+            color: #334155;
+        }
+
+        .inv-invoice-details {
+            text-align: right;
+            min-width: 200px;
+        }
+
+        .inv-title {
+            font-size: 1.3rem;
+            font-weight: 900;
+            color: #0f172a;
+            margin: 0 0 4px 0;
+            letter-spacing: 0.5px;
+        }
+
+        .inv-detail-row {
+            font-size: 0.82rem;
+            margin-bottom: 2px;
+        }
+
+        .inv-detail-row .inv-label {
+            font-weight: 600;
+            color: #64748b;
+            margin-right: 4px;
+        }
+
+        .inv-detail-row .inv-val {
+            font-weight: 700;
+            color: #0f172a;
+        }
+
+        .inv-detail-row .inv-red {
+            color: #dc2626;
+            font-weight: 800;
+        }
+
+        .inv-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 1rem;
+            font-size: 0.82rem;
+        }
+
+        .inv-table th {
+            border-top: 1.5px solid #0f172a;
+            border-bottom: 1.5px solid #0f172a;
+            padding: 6px 8px;
+            font-weight: 800;
+            color: #0f172a;
+            font-size: 0.78rem;
+            text-transform: none;
+        }
+
+        .inv-table td {
+            padding: 7px 8px;
+            border-bottom: 1px solid #e2e8f0;
+            color: #1e293b;
+            vertical-align: middle;
+        }
+
+        .inv-table tbody tr:last-child td {
+            border-bottom: 1.5px solid #0f172a;
+        }
+
+        .inv-summary-grid {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 1.5rem;
+            margin-bottom: 1.2rem;
+        }
+
+        .inv-notes-box {
+            flex: 1;
+            max-width: 340px;
+            background: #f8fafc;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            padding: 8px 12px;
+        }
+
+        .inv-notes-title {
+            font-size: 0.78rem;
+            font-weight: 800;
+            color: #334155;
+            margin-bottom: 5px;
+        }
+
+        .inv-notes-body {
+            line-height: 1.4;
+            font-family: 'JetBrains Mono', 'Inter', monospace;
+        }
+
+        .inv-totals-wrap {
+            width: 330px;
+            text-align: right;
+            font-size: 0.84rem;
+        }
+
+        .inv-tot-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 2.5px 0;
+            font-weight: 600;
+            color: #334155;
+        }
+
+        .inv-tot-divider {
+            height: 1px;
+            background: #0f172a;
+            margin: 4px 0;
+        }
+
+        .inv-grand-total {
+            font-size: 1.05rem;
+            font-weight: 900;
+            color: #0f172a;
+            padding: 4px 0;
+        }
+
+        .inv-balance-due {
+            color: #dc2626 !important;
+            font-weight: 900 !important;
+            font-size: 0.95rem;
+            margin-top: 2px;
+        }
+
+        .inv-footer-grid {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-end;
+            gap: 1.5rem;
+            margin-top: 1.2rem;
+            padding-top: 0.8rem;
+        }
+
+        .inv-terms-col {
+            flex: 1.3;
+            font-size: 0.72rem;
+            color: #334155;
+            line-height: 1.45;
+        }
+
+        .inv-terms-title {
+            font-weight: 800;
+            color: #0f172a;
+            margin-bottom: 4px;
+            text-decoration: underline;
+        }
+
+        .inv-terms-list {
+            margin: 0;
+            padding-left: 14px;
+        }
+
+        .inv-qr-col {
+            flex: 1;
+            text-align: center;
+        }
+
+        .inv-qr-img {
+            width: 72px;
+            height: 72px;
+            border-radius: 4px;
+            margin-bottom: 3px;
+        }
+
+        .inv-qr-label {
+            font-size: 0.72rem;
+            font-weight: 800;
+            color: #0f172a;
+            line-height: 1.1;
+        }
+
+        .inv-qr-sub {
+            font-size: 0.65rem;
+            color: #64748b;
+            font-weight: 500;
+        }
+
+        .inv-signature-col {
+            width: 170px;
+            text-align: center;
+        }
+
+        .inv-sig-line {
+            border-bottom: 1.5px solid #0f172a;
+            height: 36px;
+            margin-bottom: 4px;
+        }
+
+        .inv-sig-label {
+            font-size: 0.75rem;
+            font-weight: 700;
+            color: #0f172a;
+        }
+
+        .inv-footer-note {
+            text-align: center;
+            font-size: 0.75rem;
+            font-style: italic;
+            font-weight: 600;
+            color: #475569;
+            margin-top: 1rem;
+            border-top: 1px dashed #cbd5e1;
+            padding-top: 0.6rem;
+        }
+
+        /* Print Media Styles */
+        @media print {
+            @page {
+                size: A4 portrait;
+                margin: 8mm 10mm;
+            }
+            body * {
+                visibility: hidden !important;
+            }
+            #printableReceiptArea, #printableReceiptArea * {
+                visibility: visible !important;
+            }
+            #printableReceiptArea {
+                position: absolute !important;
+                left: 0 !important;
+                top: 0 !important;
+                width: 100% !important;
+                max-width: 100% !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                border: none !important;
+                box-shadow: none !important;
+                background: white !important;
+                color: black !important;
+            }
+            .no-print {
+                display: none !important;
+            }
+        }
+
+        /* Toast notification */
+        .toast {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            background: #1f2937;
+            color: white;
+            padding: 0.75rem 1.2rem;
+            border-radius: 10px;
+            font-weight: 700;
+            font-size: 0.85rem;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+            display: none;
+            z-index: 2000;
+            animation: fadeIn 0.25s ease;
+        }
+
+        .toast.success { background: #059669; }
+        .toast.warning { background: #d97706; }
+        .toast.error { background: #dc2626; }
+
+    </style>
+</head>
+<body>
+
+    <!-- Header Navigation -->
+    <div class="header">
+        <div class="brand-block">
+            <div class="brand-icon">
+                <svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="9" cy="21" r="1"></circle>
+                    <circle cx="20" cy="21" r="1"></circle>
+                    <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"></path>
+                </svg>
+            </div>
+            <div class="brand-title">
+                <h1>METHMI WORK HUB <span class="pos-tag">CASHIER POS</span></h1>
+                <div class="brand-subtitle">Point of Sale & Invoicing Portal</div>
+            </div>
+        </div>
+
+        <div class="header-controls">
+            <!-- Language Switcher (English by default) -->
+            <select id="posLangSwitcher" onchange="changePosLanguage(this.value)" style="background: rgba(255, 255, 255, 0.85); border: 1px solid var(--border-color); color: var(--text-main); font-weight: 700; padding: 0.4rem 0.75rem; border-radius: 8px; font-size: 0.82rem; cursor: pointer; outline: none;">
+                <option value="en" selected>English</option>
+                <option value="si">Sinhala</option>
+                <option value="ta">Tamil</option>
+            </select>
+
+            <!-- Branch Location Selector -->
+            <div class="badge-branch" id="headerBranchBadge">
+                <span>🏪</span>
+                <span id="cashierBranchText">Loading Branch...</span>
+            </div>
+
+            <!-- Firebase Online Badge -->
+            <div class="badge-connection" id="headerFirebaseBadge">
+                🟢 Connected
+            </div>
+
+            <!-- Cashier User Display -->
+            <div style="font-size: 0.84rem; font-weight: 700; color: #475569;" id="cashierEmailDisplay">
+                user@methmi.com
+            </div>
+
+            <!-- Optional Link to Loan Portal -->
+            <a href="shop.html" style="text-decoration:none; padding: 0.45rem 0.95rem; background: rgba(124, 58, 237, 0.1); border: 1.5px solid rgba(124, 58, 237, 0.3); color: #7c3aed; border-radius: 10px; font-weight: 700; font-size: 0.82rem; display: inline-flex; align-items: center; gap: 6px;" title="Switch to Loan Submissions Portal">
+                📑 Loan Portal
+            </a>
+
+            <!-- Logout -->
+            <button class="logout-btn" onclick="doLogout()">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+                    <polyline points="16 17 21 12 16 7"></polyline>
+                    <line x1="21" y1="12" x2="9" y2="12"></line>
+                </svg>
+                Logout
+            </button>
+        </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <div class="tabs">
+        <div class="tab active" data-tab="pos" onclick="switchTab('pos')">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="4" width="20" height="16" rx="2"></rect>
+                <line x1="2" y1="10" x2="22" y2="10"></line>
+            </svg>
+            Sale Counter
+        </div>
+
+        <div class="tab" data-tab="stock" onclick="switchTab('stock')">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
+            </svg>
+            Branch Stock
+            <span class="tab-badge" id="tabStockCountBadge">0</span>
+        </div>
+
+        <div class="tab" data-tab="shift" onclick="switchTab('shift')">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                <polyline points="14 2 14 8 20 8"></polyline>
+                <line x1="16" y1="13" x2="8" y2="13"></line>
+                <line x1="16" y1="17" x2="8" y2="17"></line>
+            </svg>
+            Today's Shift Sales
+            <span class="tab-badge" id="tabShiftCountBadge">0</span>
+        </div>
+    </div>
+
+    <!-- VIEW 1: SALE COUNTER / CASHIER POS -->
+    <div id="posView" class="view active">
+        <!-- Location Switcher Bar -->
+        <div style="background: white; border-radius: 14px; border: 1.5px solid var(--border-color); padding: 0.75rem 1.2rem; margin-bottom: 1.2rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                <label for="posBranchSelector" style="font-weight: 800; font-size: 0.88rem; color: #1e3a8a; display: flex; align-items: center; gap: 6px;">
+                    🏬 Current Stock Location:
+                </label>
+                <select id="posBranchSelector" onchange="handleBranchChange(this.value)" style="background: #f8fafc; border: 1.5px solid #93c5fd; color: #1e3a8a; padding: 0.5rem 1rem; border-radius: 10px; font-weight: 700; font-size: 0.92rem; outline: none; cursor: pointer;">
+                    <option value="LOADING">Loading branches...</option>
+                </select>
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <span id="posStockAvailableBadge" style="font-size: 0.84rem; font-weight: 800; background: var(--success-light); color: #047857; border: 1px solid rgba(16,185,129,0.35); padding: 0.35rem 0.85rem; border-radius: 999px;">
+                    📦 Available: 0 Phones
+                </span>
+            </div>
+        </div>
+
+        <!-- POS 2-Column Split Grid -->
+        <div class="pos-grid">
+            
+            <!-- Left Column: Primary Billing Form -->
+            <div class="panel">
+                <div class="panel-title">
+                    <span style="display: flex; align-items: center; gap: 8px;">
+                        <span>🧾</span> New Sale & Invoice
+                    </span>
+                    <button type="button" onclick="resetPosForm()" style="background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.3); color: #dc2626; padding: 4px 10px; border-radius: 8px; font-size: 0.78rem; font-weight: 700; cursor: pointer;">
+                        🧹 Reset Form
+                    </button>
+                </div>
+
+                <form id="cashierSaleForm" onsubmit="handleSaleSubmit(event)">
+                    
+                    <!-- 1. IMEI SCAN & VERIFICATION BOX -->
+                    <div class="imei-box">
+                        <label style="font-size: 0.82rem; font-weight: 800; color: #1e3a8a; display: flex; align-items: center; justify-content: space-between;">
+                            <span>🔍 Step 1: Scan or Type Phone IMEI *</span>
+                            <span style="font-size: 0.75rem; color: var(--text-muted); font-weight: 600;">(Auto-detects device details)</span>
+                        </label>
+                        
+                        <div class="imei-input-wrap">
+                            <input type="text" id="posImeiInput" placeholder="Scan barcode or type IMEI..." autocomplete="off" oninput="handleImeiLookup(this.value)" onchange="handleImeiLookup(this.value)">
+                            <button type="button" class="btn-scan" onclick="startCameraScanner('posImeiInput')">
+                                📷 Camera Scan
+                            </button>
+                        </div>
+
+                        <!-- Error Banner -->
+                        <div id="posImeiRejectionBanner" class="rejection-banner">
+                            <span>⚠️</span> <span id="posImeiRejectionText">IMEI not found in available stock!</span>
+                        </div>
+
+                        <!-- Auto-Verified Device Card -->
+                        <div id="posVerifiedCard" class="verified-card" style="display: none;">
+                            <div class="verified-header">
+                                <span class="verified-badge">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                                    STOCK VERIFIED IN LOCATION
+                                </span>
+                                <span id="verifiedCategoryBadge" style="font-size: 0.75rem; font-weight: 700; color: #7c3aed; background: rgba(124,58,237,0.1); padding: 2px 7px; border-radius: 6px;">Normal Stock</span>
+                            </div>
+                            <div style="display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 8px;">
+                                <div>
+                                    <div class="verified-title" id="verifiedModelName">Samsung Galaxy A15 5G</div>
+                                    <div style="font-size: 0.8rem; color: var(--text-muted); font-weight: 600; margin-top: 2px;">
+                                        Storage: <span id="verifiedStorage" style="color: #2563eb; font-weight: 700;">128GB</span> &bull;
+                                        IMEI: <span id="verifiedImeiDisplay" style="font-family: 'JetBrains Mono'; font-weight: 700;">354892112345678</span>
+                                    </div>
+                                </div>
+                                <div>
+                                    <div style="font-size: 0.72rem; color: var(--text-muted); font-weight: 700; text-transform: uppercase;">Retail Price (MRP)</div>
+                                    <div class="verified-price" id="verifiedMrpDisplay">Rs. 0.00</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 2. SALE TYPE & INVOICE REFERENCE -->
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="posSaleType">Sale Process Type *</label>
+                            <select id="posSaleType" onchange="handleSaleTypeToggle()">
+                                <option value="Fintrex Finance Leasing" selected>📑 Fintrex Finance Leasing (Fintex Work Hub)</option>
+                                <option value="Direct Cash Sale">💰 Direct Cash Sale (Full Settlement)</option>
+                                <option value="Dialog Lesi Pay">📱 Dialog Lesi Pay Activation</option>
+                                <option value="Credit Card Installment">💳 Credit / Debit Card Installment</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="posInvoiceNo">Invoice / SP Reference Number *</label>
+                            <input type="text" id="posInvoiceNo" placeholder="e.g. SP202610-50847 or INV-04451998" required style="background: #f8fafc; font-weight: 700;">
+                        </div>
+                    </div>
+
+                    <!-- 3. DATE & TIME -->
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="posSaleDate">Sale Date *</label>
+                            <input type="date" id="posSaleDate" required>
+                        </div>
+                        <div class="form-group">
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.35rem;">
+                                <label for="posSaleTime" style="margin: 0;">Sale Time *</label>
+                                <span onclick="setCurrentTimeToField()" style="font-size: 0.73rem; color: #2563eb; cursor: pointer; font-weight: 700;">⚡ Set to Now</span>
+                            </div>
+                            <input type="time" id="posSaleTime" required>
+                        </div>
+                    </div>
+
+                    <!-- 4. CUSTOMER DETAILS -->
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="posCustName">Customer Full Name *</label>
+                            <input type="text" id="posCustName" placeholder="e.g. WEERAKOON MUDIYANSELAGE ISURU..." required>
+                        </div>
+                        <div class="form-group">
+                            <label for="posCustPhone">Customer Contact Number *</label>
+                            <input type="tel" id="posCustPhone" placeholder="e.g. 0775517991" required>
+                        </div>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="posCustNic">Customer NIC *</label>
+                            <input type="text" id="posCustNic" placeholder="e.g. 199512345678 or 951234567V">
+                        </div>
+                        <div class="form-group">
+                            <label for="posWarranty">Warranty Period *</label>
+                            <select id="posWarranty">
+                                <option value="1 Year" selected>🛡️ 1 Year Company Warranty</option>
+                                <option value="6 Months">🛡️ 6 Months Warranty</option>
+                                <option value="3 Months">🛡️ 3 Months Warranty</option>
+                                <option value="2 Years">🛡️ 2 Years Company Warranty</option>
+                                <option value="1 Month">🛡️ 1 Month Checking Warranty</option>
+                                <option value="7 Days">🛡️ 7 Days Checking Warranty</option>
+                                <option value="No Warranty">⚠️ No Warranty</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- 5. CASHIER / ACTIVATOR STAFF -->
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="posStaffName">Cashier / Activator Staff *</label>
+                            <select id="posStaffSelect" onchange="handleStaffChange(this.value)">
+                                <option value="">-- Select Staff Name --</option>
+                            </select>
+                            <input type="text" id="posStaffNameManual" placeholder="Or type new staff name..." style="display: none; margin-top: 6px;">
+                        </div>
+                        <div class="form-group">
+                            <label for="posPaymentMethod">Payment Mode *</label>
+                            <select id="posPaymentMethod" onchange="calculatePosAmounts()">
+                                <option value="Multi/Cash" selected>💵 Fintrex Lease / Multi Cash</option>
+                                <option value="Cash">💵 Direct Cash</option>
+                                <option value="Card">💳 Credit / Debit Card</option>
+                                <option value="Bank Transfer">🏦 Bank Online / Transfer</option>
+                                <option value="Dialog Lesi Pay">📱 Dialog Lesi Pay</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- 6A. FINTREX / FINANCING PAYMENT & DOCUMENT CHARGE CONTAINER -->
+                    <div id="posFinancingFieldsContainer" class="payment-box">
+                        <div style="font-size: 0.8rem; font-weight: 800; color: #1e3a8a; margin-bottom: 0.6rem; display: flex; align-items: center; justify-content: space-between;">
+                            <span>📑 Fintrex Leasing & Installment Calculator</span>
+                            <span style="font-size: 0.72rem; color: var(--text-muted); font-weight: 600;">Work Hub Financing</span>
+                        </div>
+
+                        <div class="pay-row">
+                            <span style="font-weight: 700; color: var(--text-muted);">Phone Retail Price (MRP):</span>
+                            <div class="pay-input-wrap">
+                                <input type="number" id="posSellingPrice" step="0.01" placeholder="0.00" oninput="calculatePosAmounts()" required>
+                            </div>
+                        </div>
+
+                        <div class="pay-row">
+                            <span style="font-weight: 700; color: #2563eb;">Phone Down Payment (Rs.):</span>
+                            <div class="pay-input-wrap">
+                                <input type="number" id="posDownPayment" step="0.01" value="0" placeholder="e.g. 18000.00" oninput="calculatePosAmounts()" style="border-color: #93c5fd; font-weight: 800;">
+                            </div>
+                        </div>
+
+                        <div class="pay-row">
+                            <span style="font-weight: 700; color: #d97706;">Fintrex Document Fee (Rs.):</span>
+                            <div class="pay-input-wrap">
+                                <input type="number" id="posDocFee" step="0.01" value="2600" placeholder="2600.00" oninput="calculatePosAmounts()" style="border-color: #fcd34d; font-weight: 800; color: #b45309;">
+                            </div>
+                        </div>
+
+                        <!-- TOTAL CASH TO COLLECT NOW (Highlight Banner) -->
+                        <div style="background: linear-gradient(135deg, rgba(16,185,129,0.12), rgba(37,99,235,0.06)); border: 1.5px solid #10b981; border-radius: 9px; padding: 0.65rem 0.85rem; margin: 0.55rem 0 0.65rem 0;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px;">
+                                <div>
+                                    <span style="font-size: 0.72rem; text-transform: uppercase; font-weight: 800; color: #047857;">💵 Total Cash to Collect Now:</span>
+                                    <div style="font-size: 1.25rem; font-weight: 900; color: #047857;" id="posTotalCashToCollectDisplay">Rs. 2,600.00</div>
+                                    <div style="font-size: 0.7rem; color: #475569;" id="posTotalCashBreakdown">(Phone Down Payment: Rs. 0.00 + Document Fee: Rs. 2,600.00)</div>
+                                </div>
+                                <span style="background: #10b981; color: white; padding: 3px 9px; border-radius: 999px; font-weight: 800; font-size: 0.72rem; letter-spacing: 0.5px;">COLLECT CASH</span>
+                            </div>
+                        </div>
+
+                        <div class="pay-row" style="background: #f1f5f9; padding: 0.35rem 0.55rem; border-radius: 6px;">
+                            <span style="font-weight: 700; color: #475569;">Financed Loan Amount:</span>
+                            <span id="posLoanAmountDisplay" style="font-weight: 800; color: #2563eb; font-size: 0.95rem;">Rs. 0.00</span>
+                        </div>
+
+                        <div class="form-row" style="margin-top: 0.5rem; margin-bottom: 0.3rem;">
+                            <div class="form-group" style="margin-bottom: 0;">
+                                <label for="posInstallmentMonths" style="font-size: 0.74rem;">Tenure (Months) *</label>
+                                <select id="posInstallmentMonths" onchange="calculatePosAmounts()" style="font-weight: 700; padding: 0.4rem 0.5rem;">
+                                    <option value="3">3 Months</option>
+                                    <option value="6">6 Months</option>
+                                    <option value="9">9 Months</option>
+                                    <option value="12" selected>12 Months</option>
+                                    <option value="15">15 Months</option>
+                                    <option value="18">18 Months</option>
+                                    <option value="24">24 Months</option>
+                                </select>
+                            </div>
+                            <div class="form-group" style="margin-bottom: 0;">
+                                <label for="posMonthlyRental" style="font-size: 0.74rem;">Monthly Rental (Rs.) *</label>
+                                <input type="number" id="posMonthlyRental" step="0.01" placeholder="e.g. 4457.41" style="font-weight: 800; color: #1e3a8a; padding: 0.4rem 0.5rem;">
+                            </div>
+                        </div>
+
+                        <div class="pay-row total" style="margin-top: 0.5rem;">
+                            <span>Invoice Grand Total:</span>
+                            <span id="posGrandTotalDisplay" style="color: #047857; font-size: 1.15rem;">Rs. 0.00</span>
+                        </div>
+                    </div>
+
+                    <!-- 6B. DIRECT CASH / STANDARD SALE PAYMENT BOX -->
+                    <div id="posDirectCashFieldsContainer" class="payment-box" style="display: none;">
+                        <div class="pay-row">
+                            <span style="font-weight: 700; color: var(--text-muted);">Selling Price (MRP):</span>
+                            <div class="pay-input-wrap">
+                                <input type="number" id="posDirectSellingPrice" step="0.01" placeholder="0.00" oninput="calculatePosAmounts()">
+                            </div>
+                        </div>
+
+                        <div class="pay-row">
+                            <span style="font-weight: 700; color: var(--text-muted);">Special Discount (Rs.):</span>
+                            <div class="pay-input-wrap">
+                                <input type="number" id="posDiscount" step="0.01" value="0" placeholder="0.00" oninput="calculatePosAmounts()" style="color: #dc2626;">
+                            </div>
+                        </div>
+
+                        <div class="pay-row total">
+                            <span>Net Payable Total:</span>
+                            <span id="posNetPayableDisplay" style="color: #047857; font-size: 1.2rem;">Rs. 0.00</span>
+                        </div>
+
+                        <div class="pay-row" style="margin-top: 0.5rem;">
+                            <span style="font-weight: 700; color: #1e3a8a;">Cash Received:</span>
+                            <div class="pay-input-wrap">
+                                <input type="number" id="posAmountReceived" step="0.01" placeholder="0.00" oninput="calculatePosAmounts()" style="border-color: #3b82f6;">
+                            </div>
+                        </div>
+
+                        <div class="pay-row change" id="posChangeRow">
+                            <span id="posChangeLabel">Balance to Return:</span>
+                            <span id="posChangeDisplay" style="font-size: 1.05rem;">Rs. 0.00</span>
+                        </div>
+                    </div>
+
+                    <!-- Remarks -->
+                    <div class="form-group">
+                        <label for="posRemarks">Notes / Bill Remarks</label>
+                        <input type="text" id="posRemarks" placeholder="Optional notes for customer receipt...">
+                    </div>
+
+                    <!-- Hidden Fields -->
+                    <input type="hidden" id="posInventoryDocId">
+                    <input type="hidden" id="posPhoneModel">
+                    <input type="hidden" id="posPhoneStorage">
+                    <input type="hidden" id="posPhoneCategory">
+
+                    <!-- Submit Button -->
+                    <button type="submit" class="btn-submit-sale" id="btnSubmitSale">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="20 6 9 17 4 12"></polyline>
+                        </svg>
+                        <span>⚡ Complete Sale & Print Tax Invoice</span>
+                    </button>
+                </form>
+            </div>
+
+            <!-- Right Column: Quick Available Stock Selector -->
+            <div>
+                <div class="panel">
+                    <div class="panel-title">
+                        <span style="display: flex; align-items: center; gap: 8px;">
+                            <span>📦</span> Available in Location
+                        </span>
+                        <div style="display: flex; gap: 6px; align-items: center;">
+                            <span id="quickStockBadgeCount" style="font-size: 0.78rem; font-weight: 800; background: var(--info-light); color: var(--info); padding: 3px 8px; border-radius: 999px;">
+                                0 Items
+                            </span>
+                            <button type="button" onclick="ensureSpmImeiRestored(true)" style="background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.35); color: #047857; font-size: 0.72rem; font-weight: 800; padding: 2px 7px; border-radius: 6px; cursor: pointer;" title="Re-Add / Restore IMEI 867555082089520 (VIVO Y05) to this Location">⚡ +867555082089520</button>
+                        </div>
+                    </div>
+
+                    <div class="stock-search-wrap">
+                        <input type="text" id="quickStockSearchInput" placeholder="🔍 Search Model, IMEI, Storage..." oninput="filterQuickStock()">
+                        <select id="quickStockModelFilter" onchange="filterQuickStock()" style="max-width: 130px; font-size: 0.8rem; font-weight: 600; border-radius: 10px; border: 1.5px solid var(--border-color); background: white;">
+                            <option value="ALL">All Models</option>
+                        </select>
+                    </div>
+
+                    <div class="stock-list-container" id="quickStockList">
+                        <div style="text-align: center; color: var(--text-muted); padding: 2rem;">Loading stock items...</div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- VIEW 2: BRANCH STOCK EXPLORER TABLE -->
+    <div id="stockView" class="view">
+        <div class="panel">
+            <div class="panel-title">
+                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                    <span>📦</span>
+                    <span>Dispatched Stock Inventory</span>
+                    <span id="stockTableBadgeTotal" style="font-size: 0.78rem; font-weight: 800; background: var(--success-light); color: #047857; padding: 3px 9px; border-radius: 999px;">
+                        0 Available
+                    </span>
+                </div>
+                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                    <input type="text" id="fullStockSearch" placeholder="🔍 Search IMEI or Model..." oninput="renderFullStockTable()" style="padding: 0.45rem 0.8rem; border-radius: 8px; border: 1.5px solid var(--border-color); font-size: 0.82rem; min-width: 220px;">
+                    <select id="fullStockStatusFilter" onchange="renderFullStockTable()" style="padding: 0.45rem 0.8rem; border-radius: 8px; border: 1.5px solid var(--border-color); font-size: 0.82rem; font-weight: 600; background: white;">
+                        <option value="Available" selected>🟢 Available Only</option>
+                        <option value="Sold">🔴 Sold Items</option>
+                        <option value="ALL">All Items</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="table-responsive">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>IMEI Number</th>
+                            <th>Device Model & Specs</th>
+                            <th>Stock Location</th>
+                            <th>Retail Price (MRP)</th>
+                            <th>Category</th>
+                            <th>Status</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="fullStockTableBody">
+                        <tr><td colspan="7" style="text-align: center; color: var(--text-muted); padding: 2rem;">Loading stock records...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- VIEW 3: TODAY'S SHIFT SALES -->
+    <div id="shiftView" class="view">
+        
+        <!-- Shift Overview Metric Cards -->
+        <div class="stats-grid">
+            <div class="stat-card">
+                <h3>📱 Phones Sold Today</h3>
+                <p class="stat-val" id="shiftPhonesCount">0</p>
+                <span class="stat-sub">Completed transactions</span>
+            </div>
+            <div class="stat-card">
+                <h3>💰 Total Sales Revenue</h3>
+                <p class="stat-val" id="shiftTotalRevenue" style="color: #059669;">Rs. 0.00</p>
+                <span class="stat-sub">Total billed value</span>
+            </div>
+            <div class="stat-card">
+                <h3>💵 Cash Collected</h3>
+                <p class="stat-val" id="shiftCashTotal" style="color: #2563eb;">Rs. 0.00</p>
+                <span class="stat-sub">Physical cash in drawer</span>
+            </div>
+            <div class="stat-card">
+                <h3>💳 Card & Bank / Lesi Pay</h3>
+                <p class="stat-val" id="shiftCardBankTotal" style="color: #7c3aed;">Rs. 0.00</p>
+                <span class="stat-sub">Digital / transfer settlements</span>
+            </div>
+        </div>
+
+        <div class="panel">
+            <div class="panel-title">
+                <span style="display: flex; align-items: center; gap: 8px;">
+                    <span>📋</span> Today's Completed Bills
+                </span>
+                <input type="text" id="shiftSalesSearch" placeholder="🔍 Search Invoice, Customer, IMEI..." oninput="renderShiftSalesTable()" style="padding: 0.45rem 0.8rem; border-radius: 8px; border: 1.5px solid var(--border-color); font-size: 0.82rem; min-width: 220px;">
+            </div>
+
+            <div class="table-responsive">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Time</th>
+                            <th>Invoice / SP</th>
+                            <th>Customer Name & Phone</th>
+                            <th>Device & IMEI</th>
+                            <th>Billed Price</th>
+                            <th>Payment</th>
+                            <th>Cashier</th>
+                            <th>Receipt</th>
+                        </tr>
+                    </thead>
+                    <tbody id="shiftSalesTableBody">
+                        <tr><td colspan="8" style="text-align: center; color: var(--text-muted); padding: 2rem;">No sales completed today yet.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- PRINTABLE RECEIPT MODAL -->
+    <div id="receiptModal" class="modal-overlay">
+        <div class="modal-card">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;" class="no-print">
+                <h3 style="margin: 0; font-size: 1.2rem; font-weight: 800; color: var(--text-main); display: flex; align-items: center; gap: 6px;">
+                    <span>🧾</span> Customer Bill / Receipt
+                </h3>
+                <button type="button" onclick="closeReceiptModal()" style="background: none; border: none; font-size: 1.5rem; color: #94a3b8; cursor: pointer; line-height: 1;">&times;</button>
+            </div>
+
+            <!-- Printable Bill Paper Area (Official TAX INVOICE format) -->
+            <div id="printableReceiptArea" class="tax-invoice-container">
+                <!-- Top Header: Logo on Left, Branch Info on Right -->
+                <div class="inv-header">
+                    <div class="inv-brand-left">
+                        <div class="inv-logo-wrap">
+                            <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#e50000" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect>
+                                <line x1="12" y1="18" x2="12.01" y2="18"></line>
+                            </svg>
+                            <div>
+                                <h2 class="inv-brand-title">METHMI MOBILE <span style="font-size: 0.8em; font-weight: 700;">(PVT) LTD</span></h2>
+                                <div class="inv-brand-tagline">YOUR TRUSTED MOBILE PARTNER</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="inv-branch-right">
+                        <h1 class="inv-branch-title" id="invBranchName">METHMI MOBILE PVT LTD</h1>
+                        <div class="inv-branch-line">Branch: <span id="invBranchSub">PERIYAPALM , SERUNUWARA</span></div>
+                        <div class="inv-branch-line">BR No: <span id="invBrNo">PV 00352350</span></div>
+                        <div class="inv-branch-line">Email: <span id="invEmail">Methmimobile2014@gmail.com</span></div>
+                        <div class="inv-branch-line">WEB SITE : <a href="https://methmimobilepvtltd.lk/" target="_blank" id="invWebSite" style="color: inherit; text-decoration: none;">https://methmimobilepvtltd.lk/</a></div>
+                        <div class="inv-branch-line">Tel: <span id="invTel">0752335533, 0753020100, 0768364413</span></div>
+                        <div class="inv-branch-line"><span id="invOwner" style="font-weight: 700;">OWNER 0773705309</span> &bull; <span id="invAddress">MAIN STREET MUTUR 07</span></div>
+                    </div>
+                </div>
+
+                <div class="inv-divider"></div>
+
+                <!-- Second Row: BILLED TO on Left, TAX INVOICE on Right -->
+                <div class="inv-meta-grid">
+                    <div class="inv-billed-to">
+                        <div class="inv-section-label">BILLED TO:</div>
+                        <div class="inv-cust-name" id="invCustName">WEERAKOON MUDIYANSELAGE ISURU PRABHATH RATHNAYAKA</div>
+                        <div class="inv-cust-detail">Phone: <span id="invCustPhone">0775517991</span></div>
+                        <div class="inv-cust-detail" id="invCustNicRow">NIC: <span id="invCustNic">199512345678</span></div>
+                    </div>
+
+                    <div class="inv-invoice-details">
+                        <h2 class="inv-title">TAX INVOICE</h2>
+                        <div class="inv-detail-row"><span class="inv-label">Invoice No:</span> <span class="inv-val inv-red" id="invInvoiceNo">INV-04451998</span></div>
+                        <div class="inv-detail-row"><span class="inv-label">Date:</span> <span class="inv-val" id="invDate">2026-10-25</span></div>
+                        <div class="inv-detail-row"><span class="inv-label">Time:</span> <span class="inv-val" id="invTime">10:31 AM</span></div>
+                        <div class="inv-detail-row"><span class="inv-label">Mode:</span> <span class="inv-val" id="invPaymentMode">Multi/Cash</span></div>
+                    </div>
+                </div>
+
+                <!-- Items Table -->
+                <table class="inv-table">
+                    <thead>
+                        <tr>
+                            <th style="width: 5%; text-align: center;">No</th>
+                            <th style="width: 38%; text-align: left;">Item Description</th>
+                            <th style="width: 22%; text-align: left;">IMEI / Serial No</th>
+                            <th style="width: 11%; text-align: center;">Warranty</th>
+                            <th style="width: 5%; text-align: center;">Qty</th>
+                            <th style="width: 9%; text-align: right;">Unit Price</th>
+                            <th style="width: 10%; text-align: right;">Total Amount</th>
+                        </tr>
+                    </thead>
+                    <tbody id="invTableBody">
+                        <!-- Row 1: Phone Item -->
+                        <tr>
+                            <td style="text-align: center;">1</td>
+                            <td><strong id="invItemDesc">HONOR X5C plus 4+128 GB</strong></td>
+                            <td><span style="font-family: 'JetBrains Mono', monospace;" id="invItemImei">867408088108987</span></td>
+                            <td style="text-align: center;" id="invItemWarranty">1 Year</td>
+                            <td style="text-align: center;">1</td>
+                            <td style="text-align: right;" id="invItemUnitPrice">59,999.00</td>
+                            <td style="text-align: right;" id="invItemTotal">59,999.00</td>
+                        </tr>
+                        <!-- Row 2: Document Charge (for Fintrex) -->
+                        <tr id="invDocFeeRow">
+                            <td style="text-align: center;">2</td>
+                            <td>Document charge for fintrex</td>
+                            <td>00001</td>
+                            <td style="text-align: center;">-</td>
+                            <td style="text-align: center;">1</td>
+                            <td style="text-align: right;" id="invDocFeeUnitPrice">2,600.00</td>
+                            <td style="text-align: right;" id="invDocFeeTotal">2,600.00</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <!-- Middle Split: Special Notes on Left, Totals on Right -->
+                <div class="inv-summary-grid">
+                    <div class="inv-notes-box">
+                        <div class="inv-notes-title">Special Note / Instructions:</div>
+                        <div class="inv-notes-body" id="invSpecialNotesBody">
+                            <div id="invNoteMonthlyRentel" style="font-weight: 800; font-size: 13px;">MONTHLY RENTEL: RS 4457.41</div>
+                            <div id="invNoteSpNumber" style="font-weight: 800; font-size: 13px;">SP202610-50847</div>
+                            <div id="invNoteCustom" style="font-size: 11.5px; color: #475569; margin-top: 4px; display: none;"></div>
+                        </div>
+                    </div>
+
+                    <div class="inv-totals-wrap">
+                        <div class="inv-tot-row">
+                            <span>Sub Total:</span>
+                            <span id="invSubTotalDisplay">Rs. 62,599.00</span>
+                        </div>
+                        <div class="inv-tot-divider"></div>
+                        <div class="inv-tot-row inv-grand-total">
+                            <span>GRAND TOTAL:</span>
+                            <span id="invGrandTotalDisplay">Rs. 62,599.00</span>
+                        </div>
+                        
+                        <!-- Payment Breakdowns -->
+                        <div class="inv-tot-row" id="invPaidCashDocFeeRow">
+                            <span>Paid via Cash:</span>
+                            <span id="invPaidCashDocFeeDisplay">Rs. 2,600.00</span>
+                        </div>
+                        <div class="inv-tot-row" id="invPaidCashDownPaymentRow">
+                            <span>Paid via Cash:</span>
+                            <span id="invPaidCashDownPaymentDisplay">Rs. 18,000.00</span>
+                        </div>
+                        <div class="inv-tot-row" id="invPaidInstallmentRow">
+                            <span>Paid via <span id="invInstallmentMonthsLabel">12 Months</span> Installment:</span>
+                            <span id="invPaidInstallmentDisplay">Rs. 41,999.00</span>
+                        </div>
+                        <div class="inv-tot-row inv-balance-due" id="invBalanceDueRow">
+                            <span>Balance / Due (Credit):</span>
+                            <span id="invBalanceDueDisplay">Rs. 41,999.00</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Footer: Terms on Left, QR in Center, Signature on Right -->
+                <div class="inv-footer-grid">
+                    <div class="inv-terms-col">
+                        <div class="inv-terms-title">Warranty Terms & Conditions:</div>
+                        <ol class="inv-terms-list">
+                            <li>Warranty is void without the original invoice.</li>
+                            <li>Physical damage, liquid damage, and display damages are not covered.</li>
+                            <li>Goods sold are not returnable or refundable.</li>
+                        </ol>
+                    </div>
+
+                    <div class="inv-qr-col">
+                        <img id="invQrCodeImg" src="" alt="Loyalty QR" class="inv-qr-img">
+                        <div class="inv-qr-label">Customer Loyalty QR</div>
+                        <div class="inv-qr-sub">Scan to select customer</div>
+                    </div>
+
+                    <div class="inv-signature-col">
+                        <div class="inv-sig-line"></div>
+                        <div class="inv-sig-label">Authorized Signature</div>
+                    </div>
+                </div>
+
+                <div class="inv-footer-note">
+                    Thank you for doing business with <span id="invFooterBranchName">METHMI MOBILE PVT LTD</span>!
+                </div>
+            </div>
+
+            <!-- Modal Action Buttons (Hidden on Print) -->
+            <div style="display: flex; gap: 10px; justify-content: flex-end;" class="no-print">
+                <button type="button" onclick="closeReceiptModal()" style="background: #f1f5f9; color: var(--text-main); border: 1px solid var(--border-color); padding: 0.65rem 1.2rem; border-radius: 10px; font-weight: 700; cursor: pointer;">
+                    Close
+                </button>
+                <button type="button" onclick="printCustomerReceipt()" style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: white; border: none; padding: 0.65rem 1.4rem; border-radius: 10px; font-weight: 800; cursor: pointer; display: flex; align-items: center; gap: 8px; box-shadow: 0 4px 12px rgba(16,185,129,0.3);">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="6 9 6 2 18 2 18 9"></polyline>
+                        <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
+                        <rect x="6" y="14" width="12" height="8"></rect>
+                    </svg>
+                    <span>🖨️ Print Receipt</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- CAMERA SCANNER MODAL -->
+    <div id="scannerModal" class="modal-overlay">
+        <div class="modal-card" style="max-width: 480px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+                <h3 style="margin: 0; font-size: 1.15rem; font-weight: 800; color: var(--text-main); display: flex; align-items: center; gap: 6px;">
+                    <span>📷</span> Barcode / IMEI Scanner
+                </h3>
+                <button type="button" onclick="stopCameraScanner()" style="background: none; border: none; font-size: 1.5rem; color: #94a3b8; cursor: pointer; line-height: 1;">&times;</button>
+            </div>
+
+            <!-- Video Preview Container -->
+            <div id="cameraPreview" style="width: 100%; min-height: 260px; background: #000; border-radius: 12px; overflow: hidden; position: relative;"></div>
+
+            <div style="margin-top: 0.8rem; display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                <button type="button" id="btnToggleTorch" onclick="toggleScannerTorch()" style="background: #f1f5f9; border: 1px solid var(--border-color); padding: 0.45rem 0.9rem; border-radius: 8px; font-size: 0.82rem; font-weight: 700; cursor: pointer;">
+                    💡 Flash Light
+                </button>
+                <button type="button" onclick="stopCameraScanner()" style="background: rgba(239,68,68,0.1); color: #dc2626; border: 1px solid rgba(239,68,68,0.3); padding: 0.45rem 1rem; border-radius: 8px; font-weight: 700; cursor: pointer;">
+                    Cancel
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toastMessage" class="toast">Action completed successfully</div>
+
+    <!-- Firebase SDK & Application Logic -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+        import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+        import { getFirestore, collection, onSnapshot, getDocs, query, where, doc, updateDoc, addDoc, orderBy } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyDdSMDIj4Tlt5sRB0Qjnmm1rQRTGKpN7zs",
+            authDomain: "methmi-work-hub.firebaseapp.com",
+            projectId: "methmi-work-hub",
+            storageBucket: "methmi-work-hub.firebasestorage.app",
+            messagingSenderId: "786539502768",
+            appId: "1:786539502768:web:171f0b674108a8555bef75"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+
+        // State Variables
+        let currentUser = null;
+        let registeredShopsList = [];
+        let activeBranchName = 'HEAD OFFICE';
+        let isHeadOfficeCashier = true;
+        let allAvailableInventory = [];
+        let locationInventory = [];
+        let allStaffProfiles = [];
+        let todayShiftSales = [];
+        let activeVerifiedItem = null;
+
+        // Camera Scanner variables
+        let html5QrCode = null;
+        let targetScannerInputId = null;
+        let isTorchOn = false;
+
+        // Audio Beep for successful scan
+        function playBeepSound() {
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(2200, ctx.currentTime);
+                gain.gain.setValueAtTime(0.25, ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.12);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.12);
+            } catch(e) {}
+        }
+
+        // Authentication State Listener
+        onAuthStateChanged(auth, async (user) => {
+            if (!user) {
+                window.location.replace('index.html');
+                return;
+            }
+
+            currentUser = user;
+            document.getElementById('cashierEmailDisplay').innerText = user.email;
+
+            // Load registered shops to determine branch affiliation
+            await loadRegisteredShopsAndSetupProfile();
+            
+            // Listen to real-time inventory
+            listenToInventory();
+
+            // Listen to real-time sales for today's shift
+            listenToTodaySales();
+
+            // Listen to staff members for activator dropdown
+            listenToStaffProfiles();
+
+            // Initialize default date & invoice
+            initFormDefaults();
+        });
+
+        // Resolve Cashier Branch Profile
+        async function loadRegisteredShopsAndSetupProfile() {
+            try {
+                const snap = await getDocs(collection(db, "registered_shops"));
+                registeredShopsList = [];
+                snap.forEach(d => registeredShopsList.push({ id: d.id, ...d.data() }));
+
+                const email = (currentUser.email || '').toLowerCase().trim();
+                const adminEmails = [
+                    'admin@methmi.com', 
+                    'methmimobilepvtltd@gmail.com', 
+                    'ddmusiccenter8@gmail.com'
+                ];
+                const isAdmin = email.includes('admin') || adminEmails.includes(email);
+
+                // Match with registered shop
+                const matchedShop = registeredShopsList.find(s => (s.email || '').toLowerCase().trim() === email);
+
+                const selector = document.getElementById('posBranchSelector');
+                selector.innerHTML = '';
+
+                const isHOCashier = (matchedShop && (matchedShop.role === 'headoffice_cashier' || (matchedShop.location || '').toUpperCase().includes('HEAD OFFICE'))) || email.includes('cashier');
+
+                if (isAdmin || isHOCashier || email.includes('headoffice') || email.includes('methmi')) {
+                    isHeadOfficeCashier = true;
+                    activeBranchName = 'HEAD OFFICE';
+
+                    // Add Head office option as default
+                    const hoOpt = document.createElement('option');
+                    hoOpt.value = 'HEAD OFFICE';
+                    hoOpt.innerText = '🏢 HEAD OFFICE / MAIN SHOP (Main Stock)';
+                    hoOpt.selected = true;
+                    selector.appendChild(hoOpt);
+
+                    // Add all registered branch options for selection
+                    registeredShopsList.forEach(s => {
+                        if (s.role !== 'headoffice_cashier') {
+                            const opt = document.createElement('option');
+                            opt.value = s.name || s.email;
+                            opt.innerText = `🏪 ${s.name || s.email} (Branch Stock)`;
+                            selector.appendChild(opt);
+                        }
+                    });
+                } else if (matchedShop) {
+                    isHeadOfficeCashier = false;
+                    activeBranchName = matchedShop.name || email.split('@')[0].toUpperCase();
+
+                    // Branch Cashier Option
+                    const myOpt = document.createElement('option');
+                    myOpt.value = activeBranchName;
+                    myOpt.innerText = `🏪 ${activeBranchName} (My Branch Stock)`;
+                    myOpt.selected = true;
+                    selector.appendChild(myOpt);
+
+                    // Also allow viewing Head Office stock if needed
+                    const hoOpt = document.createElement('option');
+                    hoOpt.value = 'HEAD OFFICE';
+                    hoOpt.innerText = '🏢 HEAD OFFICE / MAIN SHOP (HO Stock)';
+                    selector.appendChild(hoOpt);
+                } else {
+                    const fallbackName = email.split('@')[0].toUpperCase();
+                    activeBranchName = fallbackName;
+                    const opt = document.createElement('option');
+                    opt.value = fallbackName;
+                    opt.innerText = `🏪 ${fallbackName}`;
+                    selector.appendChild(opt);
+                }
+
+                updateHeaderBranchBadge();
+                if (email.includes('spm')) {
+                    setTimeout(() => {
+                        if (typeof window.ensureSpmImeiRestored === 'function') {
+                            window.ensureSpmImeiRestored(false);
+                        }
+                    }, 2000);
+                }
+            } catch (err) {
+                console.error("Error loading shops:", err);
+            }
+        }
+
+        function updateHeaderBranchBadge() {
+            const badge = document.getElementById('cashierBranchText');
+            if (activeBranchName === 'HEAD OFFICE' || activeBranchName === 'MAIN SHOP') {
+                badge.innerText = '🏢 HEAD OFFICE (Cashier)';
+            } else {
+                badge.innerText = '🏪 ' + activeBranchName;
+            }
+        }
+
+        window.handleBranchChange = function(selectedVal) {
+            activeBranchName = selectedVal;
+            updateHeaderBranchBadge();
+            filterInventoryForActiveBranch();
+        };
+
+        // Realtime Inventory Listener
+        function listenToInventory() {
+            const q = query(collection(db, "inventory"));
+            onSnapshot(q, (snapshot) => {
+                allAvailableInventory = [];
+                snapshot.forEach(docSnap => {
+                    const d = docSnap.data();
+                    allAvailableInventory.push({ id: docSnap.id, ...d });
+                });
+                filterInventoryForActiveBranch();
+            }, (err) => {
+                console.error("Inventory error:", err);
+            });
+        }
+
+        // Filter Inventory specifically for current branch location
+        function filterInventoryForActiveBranch() {
+            const isHO = activeBranchName === 'HEAD OFFICE' || activeBranchName === 'MAIN SHOP';
+            const branchLow = (activeBranchName || '').toLowerCase().trim();
+
+            locationInventory = allAvailableInventory.filter(item => {
+                const itemShop = (item.shop || '').trim().toLowerCase();
+                const isItemHO = itemShop === 'main shop' || itemShop === 'head office' || itemShop === 'main';
+
+                if (isHO) {
+                    return isItemHO;
+                } else {
+                    return itemShop === branchLow || itemShop.includes(branchLow) || branchLow.includes(itemShop);
+                }
+            });
+
+            // Available only count
+            const availableInLoc = locationInventory.filter(i => (i.status || '').toLowerCase() === 'available');
+
+            // Update Badges
+            document.getElementById('posStockAvailableBadge').innerText = `📦 Available: ${availableInLoc.length} Phones`;
+            document.getElementById('tabStockCountBadge').innerText = availableInLoc.length;
+            document.getElementById('quickStockBadgeCount').innerText = `${availableInLoc.length} Items`;
+            document.getElementById('stockTableBadgeTotal').innerText = `${availableInLoc.length} Available`;
+
+            // Populate Model Filter in Quick Selector
+            updateQuickStockModelDropdown(availableInLoc);
+
+            // Render Quick Stock List & Full Stock Table
+            filterQuickStock();
+            renderFullStockTable();
+        }
+
+        function updateQuickStockModelDropdown(items) {
+            const select = document.getElementById('quickStockModelFilter');
+            const models = new Set();
+            items.forEach(i => { if (i.model) models.add(i.model.trim()); });
+            
+            const curVal = select.value;
+            let html = '<option value="ALL">All Models</option>';
+            Array.from(models).sort().forEach(m => {
+                html += `<option value="${m}">${m}</option>`;
+            });
+            select.innerHTML = html;
+            if (curVal && Array.from(models).includes(curVal)) {
+                select.value = curVal;
+            }
+        }
+
+        // Quick Stock List Filtering (Right Column) - Compact Line-by-Line List
+        window.filterQuickStock = function() {
+            const container = document.getElementById('quickStockList');
+            const searchVal = (document.getElementById('quickStockSearchInput')?.value || '').toLowerCase().trim();
+            const modelFilter = document.getElementById('quickStockModelFilter')?.value || 'ALL';
+
+            let items = locationInventory.filter(i => (i.status || '').toLowerCase() === 'available');
+
+            if (modelFilter !== 'ALL') {
+                items = items.filter(i => (i.model || '').toLowerCase().trim() === modelFilter.toLowerCase().trim());
+            }
+
+            if (searchVal) {
+                items = items.filter(i => 
+                    (i.imei || '').toLowerCase().includes(searchVal) ||
+                    (i.model || '').toLowerCase().includes(searchVal) ||
+                    (i.storage || '').toLowerCase().includes(searchVal)
+                );
+            }
+
+            // Update badge
+            const badge = document.getElementById('quickStockBadgeCount');
+            if (badge) badge.innerText = `${items.length} Items`;
+
+            if (items.length === 0) {
+                container.innerHTML = '<div style="text-align: center; color: var(--text-muted); padding: 1.5rem; font-size: 0.8rem;">No available stock matching your filter.</div>';
+                return;
+            }
+
+            container.innerHTML = '';
+            items.forEach(phone => {
+                const row = document.createElement('div');
+                row.className = 'stock-item-row';
+                row.setAttribute('title', 'Click to auto-fill sale form with this phone');
+                row.onclick = () => pickPhoneForSale(phone.imei);
+
+                const mrpVal = parseFloat(phone.mrp) || 0;
+                const formattedPrice = mrpVal > 0 ? `Rs. ${mrpVal.toLocaleString(undefined, {minimumFractionDigits: 2})}` : 'Rs. -';
+                let catLabel = (phone.category || 'Stock');
+                if (catLabel.includes('Main Shop')) catLabel = 'HO Stock';
+
+                row.innerHTML = `
+                    <div class="stock-row-info">
+                        <div class="stock-row-top">
+                            <span class="stock-row-model">${phone.model || 'Unknown Model'}</span>
+                            ${phone.storage ? `<span class="stock-row-storage">${phone.storage}</span>` : ''}
+                        </div>
+                        <div class="stock-row-sub">
+                            <span>IMEI: <code class="stock-row-imei">${phone.imei || '-'}</code></span>
+                            <span class="stock-row-cat">${catLabel}</span>
+                        </div>
+                    </div>
+                    <div class="stock-row-actions">
+                        <div class="stock-row-price">${formattedPrice}</div>
+                        <button type="button" class="btn-pick-sale-sm" onclick="event.stopPropagation(); pickPhoneForSale('${phone.imei}')">
+                            ⚡ Sell
+                        </button>
+                    </div>
+                `;
+                container.appendChild(row);
+            });
+        };
+
+        // Pick phone directly from card list
+        window.pickPhoneForSale = function(imei) {
+            const input = document.getElementById('posImeiInput');
+            input.value = imei;
+            handleImeiLookup(imei);
+            switchTab('pos');
+            setTimeout(() => {
+                document.getElementById('posCustName').focus();
+            }, 100);
+        };
+
+        // Realtime IMEI Lookup & Auto-fill
+        window.handleImeiLookup = function(rawImei) {
+            const imei = (rawImei || '').trim();
+            const rejectionBanner = document.getElementById('posImeiRejectionBanner');
+            const verifiedCard = document.getElementById('posVerifiedCard');
+
+            if (!imei) {
+                rejectionBanner.style.display = 'none';
+                verifiedCard.style.display = 'none';
+                activeVerifiedItem = null;
+                return;
+            }
+
+            // Find matching item in all inventory
+            const match = allAvailableInventory.find(item => item.imei && item.imei.trim().toLowerCase() === imei.toLowerCase());
+
+            if (!match) {
+                rejectionBanner.style.display = 'flex';
+                document.getElementById('posImeiRejectionText').innerText = `IMEI "${imei}" not found in inventory!`;
+                verifiedCard.style.display = 'none';
+                activeVerifiedItem = null;
+                return;
+            }
+
+            if ((match.status || '').toLowerCase() !== 'available') {
+                rejectionBanner.style.display = 'flex';
+                document.getElementById('posImeiRejectionText').innerText = `IMEI "${imei}" is already marked as "${match.status}" (Sold)!`;
+                verifiedCard.style.display = 'none';
+                activeVerifiedItem = null;
+                return;
+            }
+
+            // Successfully Verified
+            rejectionBanner.style.display = 'none';
+            verifiedCard.style.display = 'block';
+            activeVerifiedItem = match;
+
+            // Populate Card
+            document.getElementById('verifiedModelName').innerText = match.model || 'Unknown Model';
+            document.getElementById('verifiedStorage').innerText = match.storage || 'Standard';
+            document.getElementById('verifiedImeiDisplay').innerText = match.imei;
+            document.getElementById('verifiedCategoryBadge').innerText = match.category || 'Standard Stock';
+
+            const mrp = parseFloat(match.mrp) || 0;
+            document.getElementById('verifiedMrpDisplay').innerText = `Rs. ${mrp.toLocaleString(undefined, {minimumFractionDigits: 2})}`;
+
+            // Populate Form Fields
+            document.getElementById('posSellingPrice').value = mrp > 0 ? mrp : '';
+            document.getElementById('posPhoneModel').value = match.model || '';
+            document.getElementById('posPhoneStorage').value = match.storage || '';
+            document.getElementById('posPhoneCategory').value = match.category || '';
+            document.getElementById('posInventoryDocId').value = match.id;
+
+            calculatePosAmounts();
+        };
+
+        // Handle Sale Process Type Switcher
+        window.handleSaleTypeToggle = function() {
+            const saleType = document.getElementById('posSaleType')?.value || 'Fintrex Finance Leasing';
+            const isFintrex = (saleType === 'Fintrex Finance Leasing');
+            const isDirectCash = (saleType === 'Direct Cash Sale');
+            const isLesi = (saleType === 'Dialog Lesi Pay');
+
+            const finBox = document.getElementById('posFinancingFieldsContainer');
+            const directBox = document.getElementById('posDirectCashFieldsContainer');
+            const payMethodSelect = document.getElementById('posPaymentMethod');
+            const invInput = document.getElementById('posInvoiceNo');
+
+            if (isFintrex) {
+                if (finBox) finBox.style.display = 'block';
+                if (directBox) directBox.style.display = 'none';
+                if (payMethodSelect) payMethodSelect.value = 'Multi/Cash';
+                if (invInput) {
+                    invInput.placeholder = 'e.g. SP202610-50847';
+                    if (invInput.value.startsWith('INV-')) invInput.value = '';
+                }
+            } else if (isDirectCash) {
+                if (finBox) finBox.style.display = 'none';
+                if (directBox) directBox.style.display = 'block';
+                if (payMethodSelect) payMethodSelect.value = 'Cash';
+                if (invInput) {
+                    invInput.placeholder = 'e.g. INV-04451998';
+                    if (!invInput.value || invInput.value.startsWith('SP')) {
+                        invInput.value = generateInvoiceNumber();
+                    }
+                }
+            } else if (isLesi) {
+                if (finBox) finBox.style.display = 'block';
+                if (directBox) directBox.style.display = 'none';
+                if (payMethodSelect) payMethodSelect.value = 'Dialog Lesi Pay';
+                if (invInput) invInput.placeholder = 'e.g. SP202610-LESI';
+            } else {
+                if (finBox) finBox.style.display = 'block';
+                if (directBox) directBox.style.display = 'none';
+                if (payMethodSelect) payMethodSelect.value = 'Card';
+            }
+
+            calculatePosAmounts();
+        };
+
+        // Live Pricing & Calculations (Down payment + Document Fee + Loan amounts)
+        window.calculatePosAmounts = function() {
+            const saleType = document.getElementById('posSaleType')?.value || 'Fintrex Finance Leasing';
+            const isFintrex = (saleType === 'Fintrex Finance Leasing' || saleType === 'Dialog Lesi Pay' || saleType === 'Credit Card Installment');
+
+            if (isFintrex) {
+                const mrp = parseFloat(document.getElementById('posSellingPrice')?.value) || 0;
+                const downPayment = parseFloat(document.getElementById('posDownPayment')?.value) || 0;
+                const docFee = parseFloat(document.getElementById('posDocFee')?.value) || 0;
+
+                // Total Upfront Cash collected at counter = Down Payment + Fintrex Document Fee
+                const totalCashToCollect = downPayment + docFee;
+                const loanAmount = Math.max(0, mrp - downPayment);
+                const months = parseInt(document.getElementById('posInstallmentMonths')?.value) || 12;
+
+                // Auto calculate Monthly Rental with consumer finance factor (~27.36% APR):
+                const interestFactor = 1 + (0.2736 * (months / 12));
+                const estimatedRental = months > 0 ? ((loanAmount * interestFactor) / months).toFixed(2) : '0.00';
+
+                const rentalInput = document.getElementById('posMonthlyRental');
+                if (rentalInput && (!rentalInput.value || rentalInput.dataset.autoCalc === "true")) {
+                    rentalInput.value = (loanAmount > 0) ? estimatedRental : '';
+                    rentalInput.dataset.autoCalc = "true";
+                }
+
+                // Grand Total of Invoice = Phone MRP + Document Fee
+                const grandTotal = mrp + docFee;
+
+                // Update UI Labels
+                const cashDisplay = document.getElementById('posTotalCashToCollectDisplay');
+                if (cashDisplay) cashDisplay.innerText = `Rs. ${totalCashToCollect.toLocaleString(undefined, {minimumFractionDigits: 2})}`;
+
+                const breakdown = document.getElementById('posTotalCashBreakdown');
+                if (breakdown) {
+                    breakdown.innerText = `(Phone Down Payment: Rs. ${downPayment.toLocaleString(undefined, {minimumFractionDigits: 2})} + Document Fee: Rs. ${docFee.toLocaleString(undefined, {minimumFractionDigits: 2})})`;
+                }
+
+                const loanDisplay = document.getElementById('posLoanAmountDisplay');
+                if (loanDisplay) loanDisplay.innerText = `Rs. ${loanAmount.toLocaleString(undefined, {minimumFractionDigits: 2})}`;
+
+                const grandDisplay = document.getElementById('posGrandTotalDisplay');
+                if (grandDisplay) grandDisplay.innerText = `Rs. ${grandTotal.toLocaleString(undefined, {minimumFractionDigits: 2})}`;
+
+            } else {
+                // Direct Cash Sale
+                const sellingPrice = parseFloat(document.getElementById('posDirectSellingPrice')?.value || document.getElementById('posSellingPrice')?.value) || 0;
+                const discount = parseFloat(document.getElementById('posDiscount')?.value) || 0;
+                const netPayable = Math.max(0, sellingPrice - discount);
+
+                const netDisplay = document.getElementById('posNetPayableDisplay');
+                if (netDisplay) netDisplay.innerText = `Rs. ${netPayable.toLocaleString(undefined, {minimumFractionDigits: 2})}`;
+
+                const amountReceived = parseFloat(document.getElementById('posAmountReceived')?.value) || 0;
+                const changeRow = document.getElementById('posChangeRow');
+                const changeLabel = document.getElementById('posChangeLabel');
+                const changeDisplay = document.getElementById('posChangeDisplay');
+
+                if (changeRow && changeLabel && changeDisplay) {
+                    if (amountReceived >= netPayable && netPayable > 0) {
+                        const change = amountReceived - netPayable;
+                        changeRow.style.background = 'rgba(16, 185, 129, 0.12)';
+                        changeLabel.innerText = 'Balance to Return:';
+                        changeDisplay.style.color = '#047857';
+                        changeDisplay.innerText = `Rs. ${change.toLocaleString(undefined, {minimumFractionDigits: 2})}`;
+                    } else if (amountReceived > 0 && amountReceived < netPayable) {
+                        const due = netPayable - amountReceived;
+                        changeRow.style.background = 'rgba(239, 68, 68, 0.1)';
+                        changeLabel.innerText = '⚠️ Amount Due:';
+                        changeDisplay.style.color = '#dc2626';
+                        changeDisplay.innerText = `Rs. ${due.toLocaleString(undefined, {minimumFractionDigits: 2})}`;
+                    } else {
+                        changeDisplay.innerText = 'Rs. 0.00';
+                    }
+                }
+            }
+        };
+
+        // Allow manual rental adjustment flag
+        document.addEventListener('DOMContentLoaded', () => {
+            const rentalInput = document.getElementById('posMonthlyRental');
+            if (rentalInput) {
+                rentalInput.addEventListener('input', () => {
+                    rentalInput.dataset.autoCalc = "false";
+                });
+            }
+        });
+
+        // Staff Profiles Dropdown
+        function listenToStaffProfiles() {
+            onSnapshot(collection(db, "main_shop_sales"), (snap) => {
+                const staffSet = new Set();
+                snap.forEach(d => {
+                    const s = d.data().staffName;
+                    if (s && s.trim() && s !== 'DIRECT / OWNER') staffSet.add(s.trim());
+                });
+
+                const select = document.getElementById('posStaffSelect');
+                if (!select) return;
+                select.innerHTML = '<option value="">-- Choose Cashier / Staff --</option>';
+                
+                // Add current user name
+                const myName = (currentUser?.email || '').split('@')[0].toUpperCase();
+                select.innerHTML += `<option value="${myName}" selected>👤 ${myName} (Current Cashier)</option>`;
+
+                Array.from(staffSet).sort().forEach(staff => {
+                    if (staff !== myName) {
+                        select.innerHTML += `<option value="${staff}">👤 ${staff}</option>`;
+                    }
+                });
+                select.innerHTML += '<option value="__MANUAL__">➕ Type New Staff Name...</option>';
+            });
+        }
+
+        window.handleStaffChange = function(val) {
+            const manualInput = document.getElementById('posStaffNameManual');
+            if (val === '__MANUAL__') {
+                manualInput.style.display = 'block';
+                manualInput.required = true;
+                manualInput.focus();
+            } else {
+                manualInput.style.display = 'none';
+                manualInput.required = false;
+            }
+        };
+
+        // Generate Clean Unique Invoice ID
+        function generateInvoiceNumber() {
+            const now = new Date();
+            const yy = String(now.getFullYear()).slice(-2);
+            const mm = String(now.getMonth() + 1).padStart(2, '0');
+            const dd = String(now.getDate()).padStart(2, '0');
+            const random = Math.floor(1000 + Math.random() * 9000);
+            return `INV-${yy}${mm}${dd}-${random}`;
+        }
+
+        function initFormDefaults() {
+            const todayStr = new Date().toISOString().split('T')[0];
+            const dateEl = document.getElementById('posSaleDate');
+            if (dateEl) dateEl.value = todayStr;
+            setCurrentTimeToField();
+            handleSaleTypeToggle();
+        }
+
+        window.setCurrentTimeToField = function() {
+            const now = new Date();
+            const hours = String(now.getHours()).padStart(2, '0');
+            const mins = String(now.getMinutes()).padStart(2, '0');
+            const timeEl = document.getElementById('posSaleTime');
+            if (timeEl) timeEl.value = `${hours}:${mins}`;
+        };
+
+        // Full Stock Explorer Table (Tab 2)
+        window.renderFullStockTable = function() {
+            const tbody = document.getElementById('fullStockTableBody');
+            if (!tbody) return;
+            const searchVal = (document.getElementById('fullStockSearch')?.value || '').toLowerCase().trim();
+            const statusFilter = document.getElementById('fullStockStatusFilter')?.value || 'Available';
+
+            let items = [...locationInventory];
+
+            if (statusFilter !== 'ALL') {
+                items = items.filter(i => (i.status || '').toLowerCase() === statusFilter.toLowerCase());
+            }
+
+            if (searchVal) {
+                items = items.filter(i => 
+                    (i.imei || '').toLowerCase().includes(searchVal) ||
+                    (i.model || '').toLowerCase().includes(searchVal) ||
+                    (i.storage || '').toLowerCase().includes(searchVal)
+                );
+            }
+
+            if (items.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; color: var(--text-muted); padding: 2rem;">No matching stock records found.</td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = '';
+            items.forEach(phone => {
+                const tr = document.createElement('tr');
+                const isAvail = (phone.status || '').toLowerCase() === 'available';
+                const statusBadge = isAvail
+                    ? '<span style="background: var(--success-light); color: #047857; font-weight: 700; font-size: 0.76rem; padding: 3px 8px; border-radius: 6px;">🟢 Available</span>'
+                    : '<span style="background: rgba(239,68,68,0.1); color: #dc2626; font-weight: 700; font-size: 0.76rem; padding: 3px 8px; border-radius: 6px;">🔴 Sold</span>';
+
+                const mrpVal = parseFloat(phone.mrp) || 0;
+                const formattedPrice = mrpVal > 0 ? `Rs. ${mrpVal.toLocaleString(undefined, {minimumFractionDigits: 2})}` : '-';
+
+                const actionHtml = isAvail
+                    ? `<button type="button" class="btn-pick-sale-sm" onclick="pickPhoneForSale('${phone.imei}')">⚡ Sell Now</button>`
+                    : `<span style="font-size: 0.78rem; color: var(--text-muted);">Sold on ${phone.soldDate || '-'}</span>`;
+
+                tr.innerHTML = `
+                    <td><strong style="font-family: 'JetBrains Mono';">${phone.imei || '-'}</strong></td>
+                    <td><strong>${phone.model || '-'}</strong> <span style="color: #2563eb; font-weight: 700;">(${phone.storage || '-'})</span></td>
+                    <td><span style="font-weight: 700; color: #475569;">${phone.shop || activeBranchName}</span></td>
+                    <td><strong style="color: #059669;">${formattedPrice}</strong></td>
+                    <td><span style="font-size: 0.78rem; background: #f1f5f9; padding: 2px 6px; border-radius: 4px;">${phone.category || 'Standard'}</span></td>
+                    <td>${statusBadge}</td>
+                    <td>${actionHtml}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        };
+
+        // SUBMIT SALE (Execute transaction & print Tax Invoice)
+        window.handleSaleSubmit = async function(e) {
+            e.preventDefault();
+            const btn = document.getElementById('btnSubmitSale');
+
+            const imei = document.getElementById('posImeiInput').value.trim();
+            if (!imei) return showToast("Please scan or enter an IMEI number!", "warning");
+
+            if (!activeVerifiedItem) {
+                return showToast("Please enter a verified available stock IMEI!", "error");
+            }
+
+            const saleType = document.getElementById('posSaleType').value;
+            const isFintrex = (saleType === 'Fintrex Finance Leasing' || saleType === 'Dialog Lesi Pay' || saleType === 'Credit Card Installment');
+
+            const model = document.getElementById('posPhoneModel').value || activeVerifiedItem.model;
+            const storage = document.getElementById('posPhoneStorage').value || activeVerifiedItem.storage;
+            const mrp = parseFloat(document.getElementById('posSellingPrice').value) || 0;
+
+            let invoiceNo = document.getElementById('posInvoiceNo').value.trim();
+            if (!invoiceNo) {
+                invoiceNo = isFintrex ? `SP-${generateInvoiceNumber().replace('INV-', '')}` : generateInvoiceNumber();
+            }
+
+            const saleDate = document.getElementById('posSaleDate').value;
+            const saleTime = document.getElementById('posSaleTime').value;
+            const custName = document.getElementById('posCustName').value.trim();
+            const custPhone = document.getElementById('posCustPhone').value.trim();
+            const custNic = document.getElementById('posCustNic').value.trim();
+            const warranty = document.getElementById('posWarranty').value;
+            const paymentMethod = document.getElementById('posPaymentMethod').value;
+            const remarks = document.getElementById('posRemarks').value.trim();
+
+            let staffName = document.getElementById('posStaffSelect').value;
+            if (staffName === '__MANUAL__') {
+                staffName = document.getElementById('posStaffNameManual').value.trim();
+            }
+            if (!staffName) staffName = (currentUser?.email || '').split('@')[0].toUpperCase();
+
+            // Financial Calculations
+            let downPayment = 0;
+            let docFee = 0;
+            let totalCashReceived = 0;
+            let loanAmount = 0;
+            let installmentMonths = 12;
+            let monthlyRental = 0;
+            let discount = 0;
+            let netAmount = mrp;
+            let amountReceived = mrp;
+            let changeGiven = 0;
+
+            const buyPrice = parseFloat(activeVerifiedItem.buyPrice) || 0;
+            let leaseFee = 0;
+            let netProfit = 0;
+
+            if (isFintrex) {
+                downPayment = parseFloat(document.getElementById('posDownPayment')?.value) || 0;
+                docFee = parseFloat(document.getElementById('posDocFee')?.value) || 2600;
+                totalCashReceived = downPayment + docFee;
+                loanAmount = Math.max(0, mrp - downPayment);
+                installmentMonths = parseInt(document.getElementById('posInstallmentMonths')?.value) || 12;
+                monthlyRental = parseFloat(document.getElementById('posMonthlyRental')?.value) || 0;
+                
+                // 2% Fintrex leasing service fee
+                leaseFee = mrp * 0.02;
+                netProfit = mrp - buyPrice - leaseFee;
+                netAmount = mrp + docFee;
+                amountReceived = totalCashReceived;
+            } else {
+                discount = parseFloat(document.getElementById('posDiscount')?.value) || 0;
+                netAmount = Math.max(0, mrp - discount);
+                amountReceived = parseFloat(document.getElementById('posAmountReceived')?.value) || netAmount;
+                changeGiven = Math.max(0, amountReceived - netAmount);
+                totalCashReceived = amountReceived;
+                netProfit = netAmount - buyPrice;
+            }
+
+            btn.disabled = true;
+            btn.innerHTML = '<span>⏳ Processing Sale & Generating Tax Invoice...</span>';
+
+            try {
+                const saleTimestamp = Date.now();
+
+                // 1. Create Sale Payload for main_shop_sales
+                const salePayload = {
+                    invoiceNo: invoiceNo,
+                    spNumber: invoiceNo,
+                    date: saleDate,
+                    time: saleTime,
+                    imei: imei,
+                    model: model,
+                    storage: storage,
+                    mrp: mrp,
+                    sellingPrice: netAmount,
+                    downPayment: downPayment,
+                    docFee: docFee,
+                    totalCashReceived: totalCashReceived,
+                    loanAmount: loanAmount,
+                    installmentMonths: installmentMonths,
+                    monthlyRental: monthlyRental,
+                    discount: discount,
+                    amountReceived: amountReceived,
+                    changeGiven: changeGiven,
+                    paymentMethod: isFintrex ? (paymentMethod || 'Multi/Cash') : paymentMethod,
+                    saleType: saleType,
+                    custName: custName,
+                    custPhone: custPhone,
+                    custNic: custNic || '-',
+                    warranty: warranty,
+                    staffName: staffName,
+                    branch: activeBranchName || 'PERIYAPALM , SERUNUWARA',
+                    source: 'Cashier POS',
+                    category: activeVerifiedItem.category || 'Main Shop (Own Buy)',
+                    remarks: remarks,
+                    cashierEmail: currentUser.email,
+                    buyPrice: buyPrice,
+                    leasePercent: isFintrex ? 2.0 : 0,
+                    leaseFee: leaseFee,
+                    staffFee: 0,
+                    netProfit: netProfit,
+                    timestamp: saleTimestamp,
+                    createdAt: saleTimestamp
+                };
+
+                // Add to main_shop_sales
+                await addDoc(collection(db, "main_shop_sales"), salePayload);
+
+                // 2. Mark Inventory Item as Sold
+                if (activeVerifiedItem.id) {
+                    await updateDoc(doc(db, "inventory", activeVerifiedItem.id), {
+                        status: 'Sold',
+                        soldAt: saleTimestamp,
+                        soldDate: saleDate,
+                        soldPrice: mrp,
+                        soldBy: currentUser.email,
+                        soldByBranch: activeBranchName,
+                        soldInvoiceNo: invoiceNo,
+                        soldType: saleType,
+                        salesSource: 'Cashier POS'
+                    });
+                }
+
+                playBeepSound();
+                showToast("✨ Sale Completed Successfully! Loading Tax Invoice...", "success");
+
+                // 3. Open Official Tax Invoice Modal for immediate printing
+                openReceiptModal(salePayload);
+
+                // 4. Reset form for next entry
+                resetPosForm();
+
+            } catch (err) {
+                console.error("Sale submission error:", err);
+                showToast("Failed to process sale: " + err.message, "error");
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = `
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="20 6 9 17 4 12"></polyline>
+                    </svg>
+                    <span>⚡ Complete Sale & Print Tax Invoice</span>
+                `;
+            }
+        };
+
+        window.resetPosForm = function() {
+            document.getElementById('cashierSaleForm').reset();
+            document.getElementById('posVerifiedCard').style.display = 'none';
+            document.getElementById('posImeiRejectionBanner').style.display = 'none';
+            activeVerifiedItem = null;
+            initFormDefaults();
+        };
+
+        // Realtime Today's Shift Sales Listener
+        function listenToTodaySales() {
+            const todayStr = new Date().toISOString().split('T')[0];
+            const q = query(collection(db, "main_shop_sales"), orderBy("timestamp", "desc"));
+
+            onSnapshot(q, (snapshot) => {
+                todayShiftSales = [];
+                snapshot.forEach(docSnap => {
+                    const data = docSnap.data();
+                    if (data.date === todayStr) {
+                        todayShiftSales.push({ id: docSnap.id, ...data });
+                    }
+                });
+
+                updateShiftMetrics();
+                renderShiftSalesTable();
+            });
+        }
+
+        // Shift Metrics (Counts, Drawer Cash including Down Payments + 2600 Doc Fees)
+        function updateShiftMetrics() {
+            let totalRevenue = 0;
+            let cashDrawerTotal = 0;
+            let loanVolumeTotal = 0;
+
+            todayShiftSales.forEach(sale => {
+                const mrp = parseFloat(sale.mrp) || 0;
+                const docFee = parseFloat(sale.docFee) || 0;
+                const downPayment = parseFloat(sale.downPayment) || 0;
+                const loanAmt = parseFloat(sale.loanAmount) || 0;
+                const grossBilled = (loanAmt > 0) ? (mrp + docFee) : (parseFloat(sale.sellingPrice) || mrp);
+
+                totalRevenue += grossBilled;
+
+                if (loanAmt > 0) {
+                    // Financed: Cash in drawer = Down Payment + Document Fee
+                    cashDrawerTotal += (downPayment + docFee);
+                    loanVolumeTotal += loanAmt;
+                } else {
+                    // Direct Sale: Cash in drawer = amount received
+                    const method = (sale.paymentMethod || '').toLowerCase();
+                    if (method.includes('cash')) {
+                        cashDrawerTotal += parseFloat(sale.amountReceived || sale.sellingPrice || mrp) || 0;
+                    }
+                }
+            });
+
+            const countEl = document.getElementById('shiftPhonesCount');
+            if (countEl) countEl.innerText = todayShiftSales.length;
+
+            const revEl = document.getElementById('shiftTotalRevenue');
+            if (revEl) revEl.innerText = `Rs. ${totalRevenue.toLocaleString(undefined, {minimumFractionDigits: 2})}`;
+
+            const cashEl = document.getElementById('shiftCashTotal');
+            if (cashEl) cashEl.innerText = `Rs. ${cashDrawerTotal.toLocaleString(undefined, {minimumFractionDigits: 2})}`;
+
+            const loanEl = document.getElementById('shiftCardBankTotal');
+            if (loanEl) loanEl.innerText = `Rs. ${loanVolumeTotal.toLocaleString(undefined, {minimumFractionDigits: 2})}`;
+
+            const badgeEl = document.getElementById('tabShiftCountBadge');
+            if (badgeEl) badgeEl.innerText = todayShiftSales.length;
+        }
+
+        window.renderShiftSalesTable = function() {
+            const tbody = document.getElementById('shiftSalesTableBody');
+            if (!tbody) return;
+            const searchVal = (document.getElementById('shiftSalesSearch')?.value || '').toLowerCase().trim();
+
+            let sales = [...todayShiftSales];
+            if (searchVal) {
+                sales = sales.filter(s => 
+                    (s.invoiceNo || '').toLowerCase().includes(searchVal) ||
+                    (s.spNumber || '').toLowerCase().includes(searchVal) ||
+                    (s.custName || '').toLowerCase().includes(searchVal) ||
+                    (s.custPhone || '').toLowerCase().includes(searchVal) ||
+                    (s.imei || '').toLowerCase().includes(searchVal) ||
+                    (s.model || '').toLowerCase().includes(searchVal)
+                );
+            }
+
+            if (sales.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="8" style="text-align: center; color: var(--text-muted); padding: 2rem;">No sales matching search today.</td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = '';
+            sales.forEach(sale => {
+                const tr = document.createElement('tr');
+                const mrp = parseFloat(sale.mrp) || 0;
+                const docFee = parseFloat(sale.docFee) || 0;
+                const downPayment = parseFloat(sale.downPayment) || 0;
+                const loanAmt = parseFloat(sale.loanAmount) || 0;
+                const totalGross = (loanAmt > 0) ? (mrp + docFee) : (parseFloat(sale.sellingPrice) || mrp);
+                const cashInHand = (loanAmt > 0) ? (downPayment + docFee) : (parseFloat(sale.amountReceived || sale.sellingPrice) || 0);
+
+                tr.innerHTML = `
+                    <td><strong>${sale.time || '-'}</strong></td>
+                    <td><strong style="color: #2563eb;">${sale.invoiceNo || sale.spNumber || '-'}</strong></td>
+                    <td><strong>${sale.custName || '-'}</strong><br><span style="font-size: 0.78rem; color: var(--text-muted);">${sale.custPhone || '-'}</span></td>
+                    <td><strong>${sale.model || '-'}</strong><br><code style="font-size: 0.75rem;">${sale.imei || '-'}</code></td>
+                    <td><strong style="color: #059669;">Rs. ${totalGross.toLocaleString(undefined, {minimumFractionDigits: 2})}</strong></td>
+                    <td>
+                        <span style="font-weight: 800; font-size: 0.78rem; background: #ecfdf5; color: #047857; padding: 2px 7px; border-radius: 4px; display: inline-block;">
+                            💵 Cash: Rs. ${cashInHand.toLocaleString(undefined, {minimumFractionDigits: 2})}
+                        </span>
+                        ${loanAmt > 0 ? `<div style="font-size: 0.72rem; color: #2563eb; font-weight: 700; margin-top: 2px;">📑 Loan: Rs. ${loanAmt.toLocaleString(undefined, {minimumFractionDigits: 2})}</div>` : ''}
+                    </td>
+                    <td><span style="font-size: 0.8rem; font-weight: 600;">${sale.staffName || '-'}</span></td>
+                    <td>
+                        <button type="button" onclick='reprintPreviousSale(${JSON.stringify(sale).replace(/'/g, "&#39;")})' style="background: rgba(37, 99, 235, 0.1); border: 1px solid rgba(37, 99, 235, 0.3); color: #2563eb; padding: 4px 10px; border-radius: 6px; font-weight: 800; font-size: 0.78rem; cursor: pointer;">
+                            🖨️ Tax Invoice
+                        </button>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        };
+
+        window.reprintPreviousSale = function(saleData) {
+            openReceiptModal(saleData);
+        };
+
+        // Open Official TAX INVOICE Modal (Matching METHMI MOBILE Format)
+        function openReceiptModal(sale) {
+            const branchName = sale.branch || activeBranchName || 'PERIYAPALM , SERUNUWARA';
+            
+            // Header Info
+            document.getElementById('invBranchName').innerText = 'METHMI MOBILE PVT LTD';
+            document.getElementById('invBranchSub').innerText = (branchName && branchName !== 'SPM SOLUTION') ? branchName : 'PERIYAPALM , SERUNUWARA';
+            document.getElementById('invFooterBranchName').innerText = 'METHMI MOBILE PVT LTD';
+            document.getElementById('invBrNo').innerText = 'PV 00352350';
+            document.getElementById('invEmail').innerText = 'Methmimobile2014@gmail.com';
+            if (document.getElementById('invWebSite')) document.getElementById('invWebSite').innerText = 'https://methmimobilepvtltd.lk/';
+            document.getElementById('invTel').innerText = '0752335533, 0753020100, 0768364413';
+            if (document.getElementById('invOwner')) document.getElementById('invOwner').innerText = 'OWNER 0773705309';
+            document.getElementById('invAddress').innerText = 'MAIN STREET MUTUR 07';
+            
+            // Meta Info
+            document.getElementById('invInvoiceNo').innerText = sale.invoiceNo || sale.spNumber || 'INV-04451998';
+            document.getElementById('invDate').innerText = sale.date || new Date().toISOString().split('T')[0];
+            document.getElementById('invTime').innerText = sale.time || '10:30 AM';
+            document.getElementById('invPaymentMode').innerText = sale.paymentMethod || ((parseFloat(sale.loanAmount) || 0) > 0 ? 'Multi/Cash' : 'Cash');
+
+            // Billed To
+            document.getElementById('invCustName').innerText = (sale.custName || 'Valued Customer').toUpperCase();
+            document.getElementById('invCustPhone').innerText = sale.custPhone || '-';
+
+            const nicRow = document.getElementById('invCustNicRow');
+            if (sale.custNic && sale.custNic !== '-') {
+                nicRow.style.display = 'block';
+                document.getElementById('invCustNic').innerText = sale.custNic;
+            } else {
+                nicRow.style.display = 'none';
+            }
+
+            // Phone Line Item
+            const mrp = parseFloat(sale.mrp) || parseFloat(sale.sellingPrice) || 0;
+            const modelText = `${sale.model || 'Smart Phone'} ${sale.storage ? sale.storage : ''}`.trim();
+            document.getElementById('invItemDesc').innerText = modelText;
+            document.getElementById('invItemImei').innerText = sale.imei || '-';
+            document.getElementById('invItemWarranty').innerText = sale.warranty || '1 Year';
+            document.getElementById('invItemUnitPrice').innerText = mrp.toLocaleString(undefined, {minimumFractionDigits: 2});
+            document.getElementById('invItemTotal').innerText = mrp.toLocaleString(undefined, {minimumFractionDigits: 2});
+
+            // Document Charge Row (Fintrex)
+            const docFee = parseFloat(sale.docFee) || 0;
+            const docFeeRow = document.getElementById('invDocFeeRow');
+            if (docFee > 0) {
+                docFeeRow.style.display = 'table-row';
+                document.getElementById('invDocFeeUnitPrice').innerText = docFee.toLocaleString(undefined, {minimumFractionDigits: 2});
+                document.getElementById('invDocFeeTotal').innerText = docFee.toLocaleString(undefined, {minimumFractionDigits: 2});
+            } else {
+                docFeeRow.style.display = 'none';
+            }
+
+            // Totals
+            const grandTotal = mrp + docFee;
+            document.getElementById('invSubTotalDisplay').innerText = `Rs. ${grandTotal.toLocaleString(undefined, {minimumFractionDigits: 2})}`;
+            document.getElementById('invGrandTotalDisplay').innerText = `Rs. ${grandTotal.toLocaleString(undefined, {minimumFractionDigits: 2})}`;
+
+            // Special Notes
+            const loanAmount = parseFloat(sale.loanAmount) || 0;
+            const monthlyRental = parseFloat(sale.monthlyRental) || 0;
+            const noteMonthly = document.getElementById('invNoteMonthlyRentel');
+            const noteSp = document.getElementById('invNoteSpNumber');
+            const noteCustom = document.getElementById('invNoteCustom');
+
+            if (loanAmount > 0) {
+                noteMonthly.style.display = 'block';
+                noteMonthly.innerText = `MONTHLY RENTEL: RS ${monthlyRental.toLocaleString(undefined, {minimumFractionDigits: 2})}`;
+                noteSp.innerText = sale.spNumber || sale.invoiceNo || '';
+            } else {
+                noteMonthly.style.display = 'none';
+                noteSp.innerText = sale.invoiceNo || 'DIRECT SHOWROOM SALE';
+            }
+
+            if (sale.remarks) {
+                noteCustom.style.display = 'block';
+                noteCustom.innerText = `Note: ${sale.remarks}`;
+            } else {
+                noteCustom.style.display = 'none';
+            }
+
+            // Payment Breakdown Rows
+            const paidDocFeeRow = document.getElementById('invPaidCashDocFeeRow');
+            const paidDownPaymentRow = document.getElementById('invPaidCashDownPaymentRow');
+            const paidInstallmentRow = document.getElementById('invPaidInstallmentRow');
+            const balanceDueRow = document.getElementById('invBalanceDueRow');
+
+            if (docFee > 0) {
+                paidDocFeeRow.style.display = 'flex';
+                document.getElementById('invPaidCashDocFeeDisplay').innerText = `Rs. ${docFee.toLocaleString(undefined, {minimumFractionDigits: 2})}`;
+            } else {
+                paidDocFeeRow.style.display = 'none';
+            }
+
+            if (loanAmount > 0) {
+                paidDownPaymentRow.style.display = 'flex';
+                const downPayment = parseFloat(sale.downPayment) || 0;
+                document.getElementById('invPaidCashDownPaymentDisplay').innerText = `Rs. ${downPayment.toLocaleString(undefined, {minimumFractionDigits: 2})}`;
+
+                paidInstallmentRow.style.display = 'flex';
+                const tenure = sale.installmentMonths || 12;
+                document.getElementById('invInstallmentMonthsLabel').innerText = `${tenure} Months`;
+                document.getElementById('invPaidInstallmentDisplay').innerText = `Rs. ${loanAmount.toLocaleString(undefined, {minimumFractionDigits: 2})}`;
+
+                balanceDueRow.style.display = 'flex';
+                document.getElementById('invBalanceDueDisplay').innerText = `Rs. ${loanAmount.toLocaleString(undefined, {minimumFractionDigits: 2})}`;
+            } else {
+                paidDownPaymentRow.style.display = 'flex';
+                const directCash = parseFloat(sale.amountReceived || sale.sellingPrice || mrp) || 0;
+                document.getElementById('invPaidCashDownPaymentDisplay').innerText = `Rs. ${directCash.toLocaleString(undefined, {minimumFractionDigits: 2})}`;
+
+                paidInstallmentRow.style.display = 'none';
+                balanceDueRow.style.display = 'flex';
+                document.getElementById('invBalanceDueDisplay').innerText = `Rs. 0.00`;
+            }
+
+            // Real QR Code Generation (Customer Loyalty QR)
+            const qrSummary = `METHMI MOBILE | INV: ${sale.invoiceNo || sale.spNumber} | CUST: ${sale.custName || ''} | TEL: ${sale.custPhone || ''} | IMEI: ${sale.imei} | TOTAL: Rs. ${grandTotal.toFixed(2)}`;
+            const qrImg = document.getElementById('invQrCodeImg');
+            if (qrImg) {
+                qrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(qrSummary)}`;
+            }
+
+            document.getElementById('receiptModal').style.display = 'flex';
+        }
+
+        window.closeReceiptModal = function() {
+            document.getElementById('receiptModal').style.display = 'none';
+        };
+
+        window.printCustomerReceipt = function() {
+            window.print();
+        };
+
+        // CAMERA BARCODE / QR SCANNER
+        window.startCameraScanner = async function(targetInputId) {
+            targetScannerInputId = targetInputId;
+            document.getElementById('scannerModal').style.display = 'flex';
+
+            try {
+                if (html5QrCode) {
+                    await html5QrCode.stop().catch(() => {});
+                }
+
+                html5QrCode = new Html5Qrcode("cameraPreview");
+                const config = { 
+                    fps: 15, 
+                    qrbox: { width: 280, height: 180 },
+                    aspectRatio: 1.0
+                };
+
+                await html5QrCode.start(
+                    { facingMode: "environment" },
+                    config,
+                    (decodedText) => {
+                        playBeepSound();
+                        const cleanCode = decodedText.trim();
+                        if (targetScannerInputId) {
+                            const inp = document.getElementById(targetScannerInputId);
+                            if (inp) {
+                                inp.value = cleanCode;
+                                handleImeiLookup(cleanCode);
+                            }
+                        }
+                        stopCameraScanner();
+                    },
+                    (errorMessage) => {
+                        // ignore scan frame errors
+                    }
+                );
+            } catch (err) {
+                console.error("Camera scanner error:", err);
+                showToast("Could not access camera. Please enter IMEI manually.", "warning");
+                stopCameraScanner();
+            }
+        };
+
+        window.stopCameraScanner = async function() {
+            if (html5QrCode) {
+                try {
+                    await html5QrCode.stop();
+                } catch(e) {}
+                html5QrCode = null;
+            }
+            document.getElementById('scannerModal').style.display = 'none';
+        };
+
+        window.toggleScannerTorch = async function() {
+            if (!html5QrCode) return;
+            try {
+                isTorchOn = !isTorchOn;
+                await html5QrCode.applyVideoConstraints({
+                    advanced: [{ torch: isTorchOn }]
+                });
+            } catch(e) {
+                showToast("Torch is not supported on this device.", "info");
+            }
+        };
+
+        // Tab Switching
+        window.switchTab = function(tabName) {
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+
+            const activeTabBtn = document.querySelector(`.tab[data-tab="${tabName}"]`);
+            if (activeTabBtn) activeTabBtn.classList.add('active');
+
+            const viewEl = document.getElementById(`${tabName}View`);
+            if (viewEl) viewEl.classList.add('active');
+
+            if (tabName === 'stock') renderFullStockTable();
+            if (tabName === 'shift') renderShiftSalesTable();
+        };
+
+        // Toast Messages
+
+        // Specific IMEI 867555082089520 (VIVO Y05 4+64GB) Auto-Restore & Direct Injection for SPM Solutions
+        window.ensureSpmImeiRestored = async function(isManualTrigger = false) {
+            const TARGET_IMEI = '867555082089520';
+            try {
+                let targetShop = 'SPMSOLUTIONS2001';
+                if (typeof registeredShopsList !== 'undefined' && Array.isArray(registeredShopsList)) {
+                    const spm = registeredShopsList.find(s => {
+                        const em = (s.email || '').toLowerCase();
+                        const nm = (s.name || '').toLowerCase();
+                        return em.includes('spm') || nm.includes('spm');
+                    });
+                    if (spm && spm.name) targetShop = spm.name.trim();
+                } else if (typeof myOwnBranchName !== 'undefined' && myOwnBranchName) {
+                    targetShop = myOwnBranchName;
+                } else if (typeof activeBranchName !== 'undefined' && activeBranchName && activeBranchName !== 'HEAD OFFICE') {
+                    targetShop = activeBranchName;
+                }
+
+                // 1. Check in inventory
+                const qInv = query(collection(db, "inventory"), where("imei", "==", TARGET_IMEI));
+                const snap = await getDocs(qInv);
+
+                let didAction = false;
+                if (!snap.empty) {
+                    for (const docSnap of snap.docs) {
+                        const data = docSnap.data();
+                        const curShop = (data.shop || '').toUpperCase();
+                        const isSpm = curShop.includes('SPM') || (data.shop || '').toLowerCase().includes('pulasthigama');
+                        const isAvail = (data.status || '').toLowerCase() === 'available';
+
+                        if (!isAvail || !isSpm || data.soldAt || data.salesDocId || data.cashSaleDetails || isManualTrigger) {
+                            await updateDoc(doc(db, "inventory", docSnap.id), {
+                                status: 'Available',
+                                shop: targetShop,
+                                model: data.model || 'VIVO Y05',
+                                storage: data.storage || '4+64GB',
+                                category: data.category || 'Main Shop (Own Buy)',
+                                buyPrice: parseFloat(data.buyPrice) || 50951,
+                                mrp: parseFloat(data.mrp) || 55990,
+                                soldAt: null,
+                                soldBy: null,
+                                salesDocId: null,
+                                cashSaleDetails: null,
+                                updatedAt: Date.now()
+                            });
+                            didAction = true;
+                        }
+                    }
+                } else {
+                    await addDoc(collection(db, "inventory"), {
+                        imei: TARGET_IMEI,
+                        model: 'VIVO Y05',
+                        storage: '4+64GB',
+                        category: 'Main Shop (Own Buy)',
+                        shop: targetShop,
+                        buyPrice: 50951,
+                        mrp: 55990,
+                        apiPrice: 0,
+                        customCommission: 0,
+                        promoBrand: 'VIVO',
+                        status: 'Available',
+                        timestamp: Date.now()
+                    });
+                    didAction = true;
+                }
+
+                // 2. Clear any old conflicting October sale or stuck sale in sales collection
+                try {
+                    const qSales = query(collection(db, "sales"), where("imei", "==", TARGET_IMEI));
+                    const sSnap = await getDocs(qSales);
+                    for (const sDoc of sSnap.docs) {
+                        const sData = sDoc.data();
+                        const sDate = sData.originalDate || sData.date || '';
+                        if (sData.status !== 'Cancelled' && (sDate.includes('2026-10') || isManualTrigger)) {
+                            await updateDoc(doc(db, "sales", sDoc.id), {
+                                status: 'Cancelled',
+                                cancellationReason: 'Restored to SPM inventory per admin request',
+                                cancelledAt: Date.now()
+                            });
+                        }
+                    }
+                } catch(sErr) {
+                    console.warn("Sale check warning:", sErr);
+                }
+
+                // Also update local in-memory inventory items if present
+                if (typeof allInventoryItems !== 'undefined' && Array.isArray(allInventoryItems)) {
+                    allInventoryItems.forEach(item => {
+                        if ((item.imei || '').trim() === TARGET_IMEI) {
+                            item.status = 'Available';
+                            item.shop = targetShop;
+                            item.model = 'VIVO Y05';
+                            item.storage = '4+64GB';
+                            item.buyPrice = item.buyPrice || 50951;
+                            item.mrp = item.mrp || 55990;
+                            delete item.soldAt;
+                            delete item.soldBy;
+                            delete item.salesDocId;
+                            delete item.cashSaleDetails;
+                        }
+                    });
+                }
+
+                if (isManualTrigger) {
+                    const successMsg = "✅ IMEI " + TARGET_IMEI + " (VIVO Y05 4+64GB) SPM Solutions Inventory එකට Available ලෙස සාර්ථකව ඇතුළත් විය!";
+                    if (typeof showToast === 'function') {
+                        showToast(successMsg, "success");
+                    }
+                } else if (didAction) {
+                    console.log("[Auto-Restore] IMEI " + TARGET_IMEI + " ensured in " + targetShop + " as Available");
+                }
+
+                if (typeof updateStockModelFilterDropdowns === 'function') updateStockModelFilterDropdowns();
+                if (typeof filterInventoryTable === 'function') filterInventoryTable();
+                if (typeof renderShopAllocatedInventory === 'function') renderShopAllocatedInventory();
+                if (typeof loadMyStock === 'function') loadMyStock();
+                if (typeof filterInventoryForActiveBranch === 'function') filterInventoryForActiveBranch();
+
+                return true;
+            } catch (err) {
+                console.error("Error restoring SPM IMEI:", err);
+                if (isManualTrigger && typeof showToast === 'function') {
+                    showToast("Failed to restore IMEI: " + err.message, "error");
+                }
+                return false;
+            }
+        };
+
+        window.showToast = function(msg, type = "info") {
+            const toast = document.getElementById('toastMessage');
+            toast.innerText = msg;
+            toast.className = `toast ${type}`;
+            toast.style.display = 'block';
+            setTimeout(() => {
+                toast.style.display = 'none';
+            }, 3500);
+        };
+
+        // Logout
+        
+        // Language Dictionary & Translation Logic (English by default)
+        const posLangDict = {
+            "Sale Counter": { si: "විකුණුම් කවුන්ටරය", ta: "விற்பனை கவுண்டர்" },
+            "Branch Stock": { si: "ශාඛාවේ තොගය", ta: "கிளை பங்கு" },
+            "Today's Shift Sales": { si: "අද දවසේ බිල්පත්", ta: "இன்றைய விற்பனை" },
+            "New Sale & Invoice": { si: "නව බිල්පතක් නිකුත් කිරීම", ta: "புதிய விற்பனை பில்" },
+            "Scan or Type Phone IMEI *": { si: "දුරකථන IMEI අංකය ලබා දෙන්න *", ta: "IMEI எண்ணை உள்ளிடவும் *" },
+            "Sale Process Type *": { si: "විකුණුම් ආකාරය *", ta: "விற்பனை வகை *" },
+            "Customer Full Name *": { si: "පාරිභෝගික නම *", ta: "வாடிக்கையாளர் பெயர் *" },
+            "Customer Contact Number *": { si: "දුරකථන අංකය *", ta: "தொலைபேசி எண் *" },
+            "Customer NIC": { si: "ජාතික හැඳුනුම්පත් අංකය", ta: "தேசிய அடையாள அட்டை" },
+            "Warranty Period *": { si: "වගකීම් කාලය *", ta: "உத்தரவாத காலம் *" },
+            "Cashier / Activator Staff *": { si: "කැෂියර්ගේ නම *", ta: "பணியாளர் பெயர் *" },
+            "Payment Method *": { si: "ගෙවීම් ක්‍රමය *", ta: "கட்டண முறை *" },
+            "Net Payable Total:": { si: "අයවිය යුතු මුදල:", ta: "மொத்த தொகை:" },
+            "Cash Received:": { si: "ලැබුණු මුදල:", ta: "பெறப்பட்ட பணம்:" },
+            "Balance to Return:": { si: "ඉතිරි මුදල:", ta: "மீதி தொகை:" },
+            "Complete Sale & Print Bill": { si: "විකිණීම සම්පූර්ණ කරන්න", ta: "விற்பனையை முடிக்க" }
+        };
+
+        window.changePosLanguage = function(lang) {
+            localStorage.setItem('pos_preferred_lang', lang);
+            if (lang === 'en') {
+                // Reload clean English
+                window.location.reload();
+                return;
+            }
+            // Apply translations dynamically if Sinhala or Tamil chosen
+            document.querySelectorAll('label, th, h2, h3, button span, select option').forEach(el => {
+                const text = el.innerText.trim();
+                if (posLangDict[text] && posLangDict[text][lang]) {
+                    el.innerText = posLangDict[text][lang];
+                }
+            });
+        };
+
+        window.doLogout = async function() {
+            try {
+                await signOut(auth);
+                window.location.replace('index.html');
+            } catch(e) {
+                window.location.replace('index.html');
+            }
+        };
+    </script>
+</body>
+</html>
