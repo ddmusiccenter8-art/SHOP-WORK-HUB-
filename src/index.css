@@ -44,17 +44,20 @@
   box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.05);
 }
 
+@page {
+  size: A4;
+  margin: 10mm;
+}
+
 @media print {
-  body * {
-    visibility: hidden;
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
-  #printable-receipt, #printable-receipt * {
-    visibility: visible;
+  body {
+    background: #ffffff !important;
   }
   #printable-receipt {
-    position: absolute;
-    left: 0;
-    top: 0;
     width: 100%;
     margin: 0;
     padding: 0;

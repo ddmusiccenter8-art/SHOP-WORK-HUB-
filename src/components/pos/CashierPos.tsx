@@ -305,6 +305,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
 
   return (
     <div className="space-y-6">
+      <div className="space-y-6 print:hidden">
       {/* Shift Sales Counters / KPI */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div className="glass-panel p-4 rounded-2xl flex items-center gap-3">
@@ -691,7 +692,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                       type="button"
                       onClick={() => {
                         setSelectedSaleForPrint(sale);
-                        setTimeout(() => window.print(), 100);
+                        setTimeout(() => window.print(), 250);
                       }}
                       className="flex items-center gap-1 px-2 py-1 bg-slate-100 hover:bg-red-50 hover:text-red-600 text-slate-700 rounded-md text-[11px] font-semibold transition"
                       title="Reprint Bill"
@@ -705,6 +706,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
             )}
           </div>
         </div>
+      </div>
       </div>
 
       {/* Barcode Camera Scanner Modal */}
