@@ -6,6 +6,25 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+/**
+ * Recursively removes undefined values from objects/arrays before writing to Firestore.
+ */
+export function cleanForFirestore<T>(input: T): T {
+  if (Array.isArray(input)) {
+    return input.map(item => cleanForFirestore(item)) as unknown as T;
+  }
+  if (input !== null && typeof input === 'object' && !(input instanceof Date)) {
+    const out: Record<string, unknown> = {};
+    Object.entries(input as Record<string, unknown>).forEach(([k, v]) => {
+      if (v !== undefined) {
+        out[k] = cleanForFirestore(v);
+      }
+    });
+    return out as T;
+  }
+  return input;
+}
+
 function toTimestampMs(val: unknown): number {
   if (typeof val === 'number' && !isNaN(val)) return val;
   if (typeof val === 'string' && val.trim()) {

@@ -25,7 +25,7 @@ import {
   limit
 } from '../../services/firebase';
 import type { InventoryItem, MainShopSale, StaffProfile } from '../../types';
-import { formatLKR, playSound, normalizeInventory, normalizeMainShopSale } from '../../utils';
+import { formatLKR, playSound, normalizeInventory, normalizeMainShopSale, cleanForFirestore } from '../../utils';
 import { CameraScannerModal } from '../common/CameraScannerModal';
 import { PrintableInvoice } from './PrintableInvoice';
 
@@ -205,7 +205,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
       const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
       const nowMs = Date.now();
-      const newSalePayload = {
+      const newSalePayload = cleanForFirestore({
         invoiceNumber: invoiceNo,
         invoiceNo: invoiceNo,
         spNumber: invoiceNo,
@@ -227,12 +227,12 @@ export const CashierPos: React.FC<CashierPosProps> = ({
         items: [
           {
             imei: activeItem.imei,
-            imei2: activeItem.imei2,
+            imei2: activeItem.imei2 || '',
             model: activeItem.model,
-            storage: activeItem.storage,
-            color: activeItem.color,
+            storage: activeItem.storage || '',
+            color: activeItem.color || '',
             mrp: mrp,
-            buyPrice: activeItem.buyPrice,
+            buyPrice: activeItem.buyPrice || 0,
             discount: discount,
             finalPrice: netPayable,
             inventoryDocId: activeItem.id,
@@ -256,8 +256,8 @@ export const CashierPos: React.FC<CashierPosProps> = ({
         timestamp: nowMs,
         createdAt: nowMs,
         date: dateStr,
-        notes: remarks || undefined,
-      };
+        notes: remarks.trim(),
+      });
 
       // 1. Save Sale to Firestore
       const saleRef = await addDoc(collection(db, 'main_shop_sales'), newSalePayload);

@@ -168,7 +168,13 @@ export const App: React.FC = () => {
         {activeTab === 'pos' && <CashierPos cashierName={currentUser.displayName || 'Cashier'} />}
         {activeTab === 'profit' && <MainProfitDashboard />}
         {activeTab === 'inventory' && <InventoryManager />}
-        {activeTab === 'branch' && <BranchDashboard currentShopName={currentUser.shopName} isHeadOfficeAdminView={currentUser.role === 'admin'} />}
+        {activeTab === 'branch' && (
+          <BranchDashboard
+            currentShopName={currentUser.shopName || currentUser.displayName || undefined}
+            currentUserEmail={currentUser.email || undefined}
+            isHeadOfficeAdminView={currentUser.role === 'admin'}
+          />
+        )}
         {activeTab === 'submissions' && <AdminSubmissionsManager />}
         {activeTab === 'shops' && <ShopDirectory />}
         {activeTab === 'staff' && <StaffManager />}

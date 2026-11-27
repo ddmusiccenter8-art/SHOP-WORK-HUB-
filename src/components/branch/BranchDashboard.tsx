@@ -23,17 +23,20 @@ import {
   normalizeShop,
   normalizeSaleSubmission,
   normalizeInventory,
-  doesInventoryMatchShop
+  doesInventoryMatchShop,
+  cleanForFirestore
 } from '../../utils';
 import { CameraScannerModal } from '../common/CameraScannerModal';
 
 interface BranchDashboardProps {
   currentShopName?: string;
+  currentUserEmail?: string;
   isHeadOfficeAdminView?: boolean;
 }
 
 export const BranchDashboard: React.FC<BranchDashboardProps> = ({
   currentShopName = 'Methmi Mobile - Serunuwara',
+  currentUserEmail,
   isHeadOfficeAdminView = false,
 }) => {
   const [activeShopName, setActiveShopName] = useState(currentShopName);
@@ -72,8 +75,12 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
 
   // Active Shop Details
   const activeShop = useMemo(() => {
-    return shops.find(s => s.shopName.toLowerCase() === activeShopName.toLowerCase());
-  }, [shops, activeShopName]);
+    const emailLow = (currentUserEmail || '').toLowerCase();
+    return shops.find(s =>
+      (!isHeadOfficeAdminView && emailLow && s.email.toLowerCase() === emailLow) ||
+      s.shopName.toLowerCase() === activeShopName.toLowerCase()
+    );
+  }, [shops, activeShopName, currentUserEmail, isHeadOfficeAdminView]);
 
   const profitPct = activeShop?.profitPercentage || 7;
 
@@ -84,15 +91,20 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
       const items: RegisteredShop[] = [];
       snapshot.forEach(d => items.push(normalizeShop(d.id, d.data() as Record<string, unknown>)));
       setShops(items);
-      if (items.length > 0 && (!activeShopName || !items.some(i => i.shopName.toLowerCase() === activeShopName.toLowerCase()))) {
+      if (isHeadOfficeAdminView && items.length > 0 && (!activeShopName || !items.some(i => i.shopName.toLowerCase() === activeShopName.toLowerCase()))) {
         const firstShop = items.find(i => !i.isCashier) || items[0];
         if (firstShop) setActiveShopName(firstShop.shopName);
+      } else if (!isHeadOfficeAdminView && currentUserEmail) {
+        const matched = items.find(i => i.email.toLowerCase() === currentUserEmail.toLowerCase());
+        if (matched && matched.shopName !== activeShopName) {
+          setActiveShopName(matched.shopName);
+        }
       }
     }, (err) => {
       console.warn("Branch shops listener warning:", err.message);
     });
     return () => unsub();
-  }, [activeShopName]);
+  }, [activeShopName, isHeadOfficeAdminView, currentUserEmail]);
 
   // Listen to Sales (fetch all & match both legacy shopId email and modern shopName)
   useEffect(() => {
@@ -121,7 +133,7 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
   }, []);
 
   const submissions = useMemo(() => {
-    const activeEmail = (activeShop?.email || '').toLowerCase();
+    const activeEmail = (activeShop?.email || (!isHeadOfficeAdminView ? currentUserEmail : '') || '').toLowerCase();
     const activeLow = activeShopName.toLowerCase();
     const list = rawSalesDocs
       .map(d => normalizeSaleSubmission(d.id, d.raw, shops))
@@ -131,14 +143,14 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
       });
     list.sort((a, b) => b.timestampMs - a.timestampMs);
     return list;
-  }, [rawSalesDocs, shops, activeShop, activeShopName]);
+  }, [rawSalesDocs, shops, activeShop, activeShopName, currentUserEmail, isHeadOfficeAdminView]);
 
   const branchStock = useMemo(() => {
     const targetShop: RegisteredShop = activeShop || {
       id: '',
       shopName: activeShopName,
       ownerName: '',
-      email: '',
+      email: (!isHeadOfficeAdminView ? currentUserEmail : '') || '',
       phone: '',
       profitPercentage: 7,
       loanCommission: 7,
@@ -146,7 +158,7 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
       createdAt: '',
     };
     return allInventory.filter(item => doesInventoryMatchShop(item, targetShop));
-  }, [allInventory, activeShop, activeShopName]);
+  }, [allInventory, activeShop, activeShopName, currentUserEmail, isHeadOfficeAdminView]);
 
   // Handle IMEI lookup for submission
   const handleImeiScan = (scanned: string) => {
@@ -234,8 +246,8 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
       const calcLoan = Math.max(0, mrp - downPayment);
       const calcSettlement = calcLoan * (profitPct / 100);
 
-      const newSubmissionPayload = {
-        shopId: activeShop?.email || activeShop?.id || activeShopName,
+      const newSubmissionPayload = cleanForFirestore({
+        shopId: activeShop?.email || currentUserEmail || activeShop?.id || activeShopName,
         shopName: activeShopName,
         customerName: customerName.trim(),
         name: customerName.trim(),
@@ -246,7 +258,7 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
         model: model.trim(),
         storage: storage.trim(),
         imei: imei.trim(),
-        imei2: imei2.trim() || undefined,
+        imei2: imei2.trim(),
         loanType: loanType,
         saleType: loanType === 'Cash Sale' ? 'Cash Sale' : 'Loan',
         loanAmount: calcLoan,
@@ -256,8 +268,8 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
         document: docFee,
         settlement: calcSettlement,
         stockSource: matchedStock ? 'HO' : 'Shop',
-        inventoryDocId: matchedStock?.id,
-        spNumber: spNumber.trim() || undefined,
+        inventoryDocId: matchedStock?.id || null,
+        spNumber: spNumber.trim(),
         status: 'New',
         paymentStatus: 'Pending',
         timestamp: nowMs,
@@ -265,7 +277,7 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
         date: originalDate,
         originalDate: originalDate,
         entryDate: now.toISOString().split('T')[0],
-      };
+      });
 
       const saleDocRef = await addDoc(collection(db, 'sales'), newSubmissionPayload);
 
