@@ -41,10 +41,23 @@ function toIsoDateTime(val: unknown, fallbackDate?: string): string {
   return new Date(0).toISOString();
 }
 
+export const DEFAULT_HO_PROFIT_PERCENT = 4;
+export const DEFAULT_SHOP_OWN_HO_CUT_PERCENT = 4;
+
+export function roundCurrency(value: number): number {
+  return Math.round(((Number(value) || 0) + Number.EPSILON) * 100) / 100;
+}
+
 export function normalizeShop(id: string, raw: Record<string, unknown>): RegisteredShop {
   const shopName = String(raw.shopName || raw.name || 'Unnamed Branch');
-  const profitPercentage = Number(raw.profitPercentage ?? raw.shopOwnPercent ?? 7);
-  const hoPercent = Number(raw.hoPercent ?? 4);
+  // Enforce uniform 4% rule across all sub-branches unless explicitly customized under v2 rules
+  const isV2Rule = raw.rateRuleVersion === 'v2';
+  const profitPercentage = isV2Rule
+    ? Number(raw.shopOwnPercent ?? raw.profitPercentage ?? DEFAULT_SHOP_OWN_HO_CUT_PERCENT)
+    : DEFAULT_SHOP_OWN_HO_CUT_PERCENT;
+  const hoPercent = isV2Rule
+    ? Number(raw.hoPercent ?? DEFAULT_HO_PROFIT_PERCENT)
+    : DEFAULT_HO_PROFIT_PERCENT;
   const isCashier = Boolean(raw.isCashier || raw.role === 'headoffice_cashier');
   return {
     id,
@@ -58,11 +71,199 @@ export function normalizeShop(id: string, raw: Record<string, unknown>): Registe
     profitPercentage,
     shopOwnPercent: profitPercentage,
     hoPercent,
-    loanCommission: Number(raw.loanCommission ?? profitPercentage),
+    loanCommission: profitPercentage,
+    rateRuleVersion: isV2Rule ? 'v2' : undefined,
     role: isCashier ? 'headoffice_cashier' : 'shop',
     isCashier,
     status: (raw.status as 'active' | 'inactive') || 'active',
     createdAt: String(raw.createdAt || raw.updatedAt || ''),
+  };
+}
+
+export function isHeadOfficeStockSale(sale: Pick<SaleSubmission, 'stockSource'>): boolean {
+  const src = String(sale.stockSource || '').trim().toLowerCase();
+  return src === 'ho' || src === 'head office' || src === 'headoffice';
+}
+
+export function isCashSaleSubmission(sale: Pick<SaleSubmission, 'saleType' | 'loanType' | 'rawStatus'>): boolean {
+  return (
+    sale.saleType === 'Cash Sale' ||
+    sale.loanType === 'Cash Sale' ||
+    sale.rawStatus === 'Cash Payment Pending'
+  );
+}
+
+export interface BranchLoanFinancials {
+  stockSource: 'HO' | 'Shop';
+  mrp: number;
+  downPayment: number;
+  docFee: number;
+  loanAmount: number;
+  hoPercent: number;
+  shopOwnPercent: number;
+  /** Profit earned by shop on HO stock, OR HQ fee (4% of full MRP) taken by HQ on Shop stock */
+  shopProfit: number;
+  hoCut: number;
+  /** Amount Head Office must pay/settle to the Branch */
+  settlement: number;
+  /** Cash collected by branch at counter that belongs to Head Office (DP + Doc on HO stock loans only) */
+  cashHeldForHO: number;
+  /** Net HQ -> Branch effect for this sale (positive = HQ owes Branch, negative = Branch owes HQ) */
+  netForSale: number;
+}
+
+export function calculateBranchLoanFinancials(params: {
+  mrp: number;
+  downPayment: number;
+  docFee: number;
+  stockSource: 'HO' | 'Shop';
+  hoPercent?: number;
+  shopOwnPercent?: number;
+}): BranchLoanFinancials {
+  const mrp = Math.max(0, Number(params.mrp) || 0);
+  const downPayment = Math.max(0, Number(params.downPayment) || 0);
+  const docFee = Math.max(0, Number(params.docFee) || 0);
+  const hoPercent = Number(params.hoPercent ?? DEFAULT_HO_PROFIT_PERCENT);
+  const shopOwnPercent = Number(params.shopOwnPercent ?? DEFAULT_SHOP_OWN_HO_CUT_PERCENT);
+  const loanAmount = roundCurrency(Math.max(0, mrp - downPayment));
+
+  if (params.stockSource === 'HO') {
+    // Head Office inventory sold by branch: branch earns only 4% of MRP; DP + Doc held belong to HQ
+    const shopProfit = roundCurrency(mrp * (hoPercent / 100));
+    const hoCut = roundCurrency(Math.max(0, mrp - shopProfit));
+    const settlement = shopProfit;
+    const cashHeldForHO = roundCurrency(downPayment + docFee);
+    return {
+      stockSource: 'HO',
+      mrp,
+      downPayment,
+      docFee,
+      loanAmount,
+      hoPercent,
+      shopOwnPercent,
+      shopProfit,
+      hoCut,
+      settlement,
+      cashHeldForHO,
+      netForSale: roundCurrency(settlement - cashHeldForHO),
+    };
+  }
+
+  // Shop Own Stock (supplier IMEI): HQ takes 4% of full MRP; subtract cash DP + Doc collected by shop
+  const hoCut = roundCurrency(mrp * (shopOwnPercent / 100));
+  const shopProfit = roundCurrency(Math.max(0, mrp - hoCut));
+  const settlement = roundCurrency(Math.max(0, mrp - hoCut - downPayment - docFee));
+  return {
+    stockSource: 'Shop',
+    mrp,
+    downPayment,
+    docFee,
+    loanAmount,
+    hoPercent,
+    shopOwnPercent,
+    shopProfit,
+    hoCut,
+    settlement,
+    cashHeldForHO: 0,
+    netForSale: settlement,
+  };
+}
+
+export function getSaleEffectiveSettlement(
+  sale: SaleSubmission,
+  hoPercent = DEFAULT_HO_PROFIT_PERCENT,
+  shopOwnPercent = DEFAULT_SHOP_OWN_HO_CUT_PERCENT
+): number {
+  if (isCashSaleSubmission(sale)) {
+    return 0;
+  }
+  if (sale.settlement !== undefined && Number.isFinite(Number(sale.settlement))) {
+    return Number(sale.settlement);
+  }
+  return calculateBranchLoanFinancials({
+    mrp: Number(sale.mrp) || 0,
+    downPayment: Number(sale.downPayment) || 0,
+    docFee: Number(sale.docFee ?? sale.document) || 0,
+    stockSource: isHeadOfficeStockSale(sale) ? 'HO' : 'Shop',
+    hoPercent,
+    shopOwnPercent,
+  }).settlement;
+}
+
+export interface ShopLedgerSummary {
+  totalLoans: number;
+  totalEarnedShopShare: number;
+  paidSettlement: number;
+  pendingSettlement: number;
+  downPaymentHeldHO: number;
+  docFeeHeldHO: number;
+  pendingHODpDocTotal: number;
+  pendingDirectCashDueToHO: number;
+  totalCashHeldByAgent: number;
+  netBalancePosition: number;
+}
+
+export function calculateShopLedgerSummary(
+  submissions: SaleSubmission[],
+  shop?: Pick<RegisteredShop, 'hoPercent' | 'shopOwnPercent' | 'profitPercentage'>
+): ShopLedgerSummary {
+  const hoPercent = shop?.hoPercent ?? DEFAULT_HO_PROFIT_PERCENT;
+  const shopOwnPercent = shop?.shopOwnPercent ?? shop?.profitPercentage ?? DEFAULT_SHOP_OWN_HO_CUT_PERCENT;
+
+  let totalLoans = 0;
+  let totalEarnedShopShare = 0;
+  let paidSettlement = 0;
+  let pendingSettlement = 0;
+  let downPaymentHeldHO = 0;
+  let docFeeHeldHO = 0;
+  let pendingDirectCashDueToHO = 0;
+
+  submissions.forEach((sale) => {
+    const saleMrp = Number(sale.mrp) || 0;
+    const downPay = Number(sale.downPayment) || 0;
+    const docCharge = Number(sale.docFee ?? sale.document) || 0;
+    const isCash = isCashSaleSubmission(sale);
+    const isHO = isHeadOfficeStockSale(sale);
+
+    totalLoans += saleMrp;
+    const saleSettlement = getSaleEffectiveSettlement(sale, hoPercent, shopOwnPercent);
+
+    if (!isCash) {
+      totalEarnedShopShare += saleSettlement;
+    }
+
+    if (sale.status === 'paid') {
+      paidSettlement += saleSettlement;
+    } else if (sale.status === 'pending') {
+      if (isCash) {
+        const cPrice = Number(sale.cashSalePrice || sale.mrp || 0);
+        const cComm = Number(sale.shopCommission || 0);
+        pendingDirectCashDueToHO += Number(sale.headOfficeDue ?? Math.max(0, cPrice - cComm));
+      } else {
+        pendingSettlement += saleSettlement;
+        if (isHO) {
+          downPaymentHeldHO += downPay;
+          docFeeHeldHO += docCharge;
+        }
+      }
+    }
+  });
+
+  const pendingHODpDocTotal = roundCurrency(downPaymentHeldHO + docFeeHeldHO);
+  const totalCashHeldByAgent = roundCurrency(pendingDirectCashDueToHO + pendingHODpDocTotal);
+  const netBalancePosition = roundCurrency(pendingSettlement - totalCashHeldByAgent);
+
+  return {
+    totalLoans: roundCurrency(totalLoans),
+    totalEarnedShopShare: roundCurrency(totalEarnedShopShare),
+    paidSettlement: roundCurrency(paidSettlement),
+    pendingSettlement: roundCurrency(pendingSettlement),
+    downPaymentHeldHO: roundCurrency(downPaymentHeldHO),
+    docFeeHeldHO: roundCurrency(docFeeHeldHO),
+    pendingHODpDocTotal,
+    pendingDirectCashDueToHO: roundCurrency(pendingDirectCashDueToHO),
+    totalCashHeldByAgent,
+    netBalancePosition,
   };
 }
 
@@ -171,6 +372,10 @@ export function normalizeSaleSubmission(
     docFee,
     document: docFee,
     settlement: raw.settlement !== undefined ? Number(raw.settlement) : undefined,
+    hoCut: raw.hoCut !== undefined ? Number(raw.hoCut) : undefined,
+    hoPercent: raw.hoPercent !== undefined ? Number(raw.hoPercent) : undefined,
+    shopOwnPercent: raw.shopOwnPercent !== undefined ? Number(raw.shopOwnPercent) : undefined,
+    calculationVersion: raw.calculationVersion ? String(raw.calculationVersion) : undefined,
     cashSalePrice: raw.cashSalePrice !== undefined ? Number(raw.cashSalePrice) : undefined,
     shopCommission: raw.shopCommission !== undefined ? Number(raw.shopCommission) : undefined,
     headOfficeDue: raw.headOfficeDue !== undefined ? Number(raw.headOfficeDue) : undefined,

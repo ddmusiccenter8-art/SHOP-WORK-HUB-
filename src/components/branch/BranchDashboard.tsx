@@ -24,7 +24,15 @@ import {
   normalizeSaleSubmission,
   normalizeInventory,
   doesInventoryMatchShop,
-  cleanForFirestore
+  cleanForFirestore,
+  DEFAULT_HO_PROFIT_PERCENT,
+  DEFAULT_SHOP_OWN_HO_CUT_PERCENT,
+  calculateBranchLoanFinancials,
+  calculateShopLedgerSummary,
+  getSaleEffectiveSettlement,
+  isHeadOfficeStockSale,
+  isCashSaleSubmission,
+  roundCurrency
 } from '../../utils';
 import { CameraScannerModal } from '../common/CameraScannerModal';
 
@@ -61,6 +69,7 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
   const [mrp, setMrp] = useState<number>(0);
   const [downPayment, setDownPayment] = useState<number>(0);
   const [docFee, setDocFee] = useState<number>(0);
+  const [cashCommission, setCashCommission] = useState<number>(0);
   const [spNumber, setSpNumber] = useState('');
   const [originalDate, setOriginalDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -82,7 +91,8 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
     );
   }, [shops, activeShopName, currentUserEmail, isHeadOfficeAdminView]);
 
-  const profitPct = activeShop?.profitPercentage || 7;
+  const hoProfitPct = activeShop?.hoPercent ?? DEFAULT_HO_PROFIT_PERCENT;
+  const shopOwnCutPct = activeShop?.shopOwnPercent ?? activeShop?.profitPercentage ?? DEFAULT_SHOP_OWN_HO_CUT_PERCENT;
 
   // Listen to Registered Shops
   useEffect(() => {
@@ -160,75 +170,112 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
     return allInventory.filter(item => doesInventoryMatchShop(item, targetShop));
   }, [allInventory, activeShop, activeShopName, currentUserEmail, isHeadOfficeAdminView]);
 
-  // Handle IMEI lookup for submission
+  // Check IMEI across ALL Head Office inventory (not sold) so HO stock auto-detects reliably
+  const matchedInventoryItem = useMemo(() => {
+    const clean = imei.trim();
+    if (!clean) return undefined;
+    return allInventory.find(
+      (i) =>
+        (i.imei === clean || i.imei2 === clean) &&
+        !String(i.status || '').toLowerCase().includes('sold')
+    );
+  }, [allInventory, imei]);
+
+  const alreadySoldInventoryItem = useMemo(() => {
+    const clean = imei.trim();
+    if (!clean || matchedInventoryItem) return undefined;
+    return allInventory.find(
+      (i) =>
+        (i.imei === clean || i.imei2 === clean) &&
+        String(i.status || '').toLowerCase().includes('sold')
+    );
+  }, [allInventory, imei, matchedInventoryItem]);
+
+  // Live financial preview for the submission form
+  const liveLoanPreview = useMemo(() => {
+    return calculateBranchLoanFinancials({
+      mrp,
+      downPayment,
+      docFee,
+      stockSource: matchedInventoryItem ? 'HO' : 'Shop',
+      hoPercent: hoProfitPct,
+      shopOwnPercent: shopOwnCutPct,
+    });
+  }, [mrp, downPayment, docFee, matchedInventoryItem, hoProfitPct, shopOwnCutPct]);
+
+  // Handle IMEI lookup for submission (checks all unsold Head Office inventory)
   const handleImeiScan = (scanned: string) => {
-    setImei(scanned.trim());
-    const stockItem = branchStock.find(i => i.imei === scanned.trim() || i.imei2 === scanned.trim());
+    const clean = scanned.trim();
+    setImei(clean);
+    if (!clean) return;
+    const stockItem =
+      allInventory.find(
+        (i) =>
+          (i.imei === clean || i.imei2 === clean) &&
+          !String(i.status || '').toLowerCase().includes('sold')
+      ) ||
+      branchStock.find(
+        (i) =>
+          (i.imei === clean || i.imei2 === clean) &&
+          !String(i.status || '').toLowerCase().includes('sold')
+      );
     if (stockItem) {
       setModel(stockItem.model);
-      setStorage(stockItem.storage);
-      setMrp(stockItem.mrp || 0);
+      setStorage(stockItem.storage || '4+128GB');
+      const stockMrp = stockItem.mrp || 0;
+      setMrp(stockMrp);
+      if (loanType === 'Cash Sale') {
+        setCashCommission(roundCurrency(stockMrp * (hoProfitPct / 100)));
+      }
       playSound('beep');
     }
   };
 
-  // Settlement Calculations (100% aligned with legacy admin.html & shop.html)
+  // Settlement Calculations (100% aligned with uniform 4% HO / Shop-Own rules)
   const settlement = useMemo(() => {
-    let totalLoans = 0;
-    let totalEarnedProfit = 0;
-    let paidSettlement = 0;
-    let pendingSettlement = 0;
-    let downPaymentCollected = 0;
-    let docFeeCollected = 0;
-    let pendingDirectCashDueToHO = 0;
+    return calculateShopLedgerSummary(submissions, activeShop);
+  }, [submissions, activeShop]);
 
-    submissions.forEach(sale => {
-      const saleMrp = Number(sale.mrp) || 0;
-      const downPay = Number(sale.downPayment) || 0;
-      const docCharge = Number(sale.docFee ?? sale.document) || 0;
-      totalLoans += saleMrp;
-
-      const isCash = sale.saleType === 'Cash Sale' || sale.loanType === 'Cash Sale' || sale.rawStatus === 'Cash Payment Pending';
-      const isHO = sale.stockSource === 'HO' || sale.stockSource === 'Head Office';
-      const earned = sale.settlement !== undefined
-        ? Number(sale.settlement)
-        : (saleMrp - downPay) * (profitPct / 100);
-
-      if (!isCash) {
-        totalEarnedProfit += earned;
-      }
-
-      if (sale.status === 'paid') {
-        paidSettlement += earned;
-      } else if (sale.status === 'pending') {
-        if (isCash) {
-          const cPrice = Number(sale.cashSalePrice || sale.mrp || 0);
-          const cComm = Number(sale.shopCommission || 0);
-          pendingDirectCashDueToHO += Number(sale.headOfficeDue ?? (cPrice - cComm));
-        } else {
-          pendingSettlement += earned;
-          if (isHO || !sale.stockSource) {
-            downPaymentCollected += downPay;
-            docFeeCollected += docCharge;
-          }
-        }
-      }
+  // Fix an existing pending submission whose saved settlement predates the 4% rule
+  const handleRecalculatePendingSale = async (sale: SaleSubmission, sourceOverride?: 'HO' | 'Shop') => {
+    const invMatch = allInventory.find(i => i.imei === sale.imei || i.imei2 === sale.imei);
+    const detectedSource: 'HO' | 'Shop' = sourceOverride || (invMatch ? 'HO' : (isHeadOfficeStockSale(sale) ? 'HO' : 'Shop'));
+    const fin = calculateBranchLoanFinancials({
+      mrp: Number(sale.mrp) || 0,
+      downPayment: Number(sale.downPayment) || 0,
+      docFee: Number(sale.docFee ?? sale.document) || 0,
+      stockSource: detectedSource,
+      hoPercent: hoProfitPct,
+      shopOwnPercent: shopOwnCutPct,
     });
 
-    const totalCashHeldByAgent = pendingDirectCashDueToHO + downPaymentCollected + docFeeCollected;
-    const netBalancePosition = pendingSettlement - totalCashHeldByAgent;
+    const sourceLabel = detectedSource === 'HO' ? 'Head Office Stock (4% Shop Profit)' : 'Shop Own Stock (4% HQ Cut on Full MRP)';
+    const msg =
+      `Recalculate pending submission for ${sale.customerName}?\n\n` +
+      `Stock Source: ${sourceLabel}\n` +
+      `Old Settlement: ${formatLKR(sale.settlement ?? 0)}\n` +
+      `New Settlement (4% Rule): ${formatLKR(fin.settlement)}\n` +
+      (detectedSource === 'HO'
+        ? `DP + Doc Cash Held for HQ: ${formatLKR(fin.cashHeldForHO)}`
+        : `HQ 4% Commission Deducted: ${formatLKR(fin.hoCut)}`);
 
-    return {
-      totalLoans,
-      totalEarnedProfit,
-      paidSettlement,
-      pendingSettlement,
-      downPaymentCollected,
-      docFeeCollected,
-      totalCashHeldByAgent,
-      netBalancePosition,
-    };
-  }, [submissions, profitPct]);
+    if (!window.confirm(msg)) return;
+
+    try {
+      await updateDoc(doc(db, 'sales', sale.id), cleanForFirestore({
+        stockSource: detectedSource,
+        loanAmount: fin.loanAmount,
+        settlement: fin.settlement,
+        hoCut: fin.hoCut,
+        hoPercent: hoProfitPct,
+        shopOwnPercent: shopOwnCutPct,
+        calculationVersion: 'v2_4pct',
+      }));
+      playSound('success');
+    } catch (err) {
+      alert('Error updating calculation: ' + String(err));
+    }
+  };
 
   // Submit New Sale (writing both legacy and modern fields)
   const handleSubmitEntry = async (e: React.FormEvent) => {
@@ -242,9 +289,21 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
     try {
       const now = new Date();
       const nowMs = Date.now();
-      const matchedStock = branchStock.find(i => i.imei === imei.trim());
-      const calcLoan = Math.max(0, mrp - downPayment);
-      const calcSettlement = calcLoan * (profitPct / 100);
+      const matchedStock = matchedInventoryItem;
+      const isCash = loanType === 'Cash Sale';
+      const stockSource: 'HO' | 'Shop' = matchedStock ? 'HO' : 'Shop';
+
+      const loanFinancials = calculateBranchLoanFinancials({
+        mrp,
+        downPayment: isCash ? 0 : downPayment,
+        docFee: isCash ? 0 : docFee,
+        stockSource,
+        hoPercent: hoProfitPct,
+        shopOwnPercent: shopOwnCutPct,
+      });
+
+      const resolvedCashComm = isCash ? roundCurrency(cashCommission) : 0;
+      const resolvedHeadOfficeDue = isCash ? roundCurrency(Math.max(0, mrp - resolvedCashComm)) : 0;
 
       const newSubmissionPayload = cleanForFirestore({
         shopId: activeShop?.email || currentUserEmail || activeShop?.id || activeShopName,
@@ -260,17 +319,28 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
         imei: imei.trim(),
         imei2: imei2.trim(),
         loanType: loanType,
-        saleType: loanType === 'Cash Sale' ? 'Cash Sale' : 'Loan',
-        loanAmount: calcLoan,
+        saleType: isCash ? 'Cash Sale' : 'Loan',
+        loanAmount: isCash ? 0 : loanFinancials.loanAmount,
         mrp: mrp,
-        downPayment: downPayment,
-        docFee: docFee,
-        document: docFee,
-        settlement: calcSettlement,
-        stockSource: matchedStock ? 'HO' : 'Shop',
+        downPayment: isCash ? 0 : downPayment,
+        docFee: isCash ? 0 : docFee,
+        document: isCash ? 0 : docFee,
+        settlement: isCash ? 0 : loanFinancials.settlement,
+        hoCut: isCash ? resolvedHeadOfficeDue : loanFinancials.hoCut,
+        hoPercent: hoProfitPct,
+        shopOwnPercent: shopOwnCutPct,
+        calculationVersion: 'v2_4pct',
+        ...(isCash
+          ? {
+              cashSalePrice: mrp,
+              shopCommission: resolvedCashComm,
+              headOfficeDue: resolvedHeadOfficeDue,
+            }
+          : {}),
+        stockSource,
         inventoryDocId: matchedStock?.id || null,
         spNumber: spNumber.trim(),
-        status: 'New',
+        status: isCash ? 'Cash Payment Pending' : 'New',
         paymentStatus: 'Pending',
         timestamp: nowMs,
         systemDate: now.toISOString(),
@@ -283,7 +353,7 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
 
       if (matchedStock) {
         await updateDoc(doc(db, 'inventory', matchedStock.id), {
-          status: loanType === 'Cash Sale' ? 'Cash Sold (Pending HO Payment)' : 'Sold',
+          status: isCash ? 'Cash Sold (Pending HO Payment)' : 'Sold',
           soldAt: nowMs,
           soldDate: now.toISOString(),
           salesDocId: saleDocRef.id,
@@ -304,6 +374,7 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
       setMrp(0);
       setDownPayment(0);
       setDocFee(0);
+      setCashCommission(0);
       setSpNumber('');
     } catch (err: unknown) {
       alert('Error saving submission: ' + (err instanceof Error ? err.message : String(err)));
@@ -383,7 +454,7 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
                 <h1 className="text-lg font-bold text-slate-900">{activeShopName}</h1>
               )}
               <span className="text-xs font-bold px-2.5 py-0.5 bg-red-100 text-red-700 rounded-full">
-                {profitPct}% Commission
+                HO: {hoProfitPct}% &bull; Own: {shopOwnCutPct}%
               </span>
             </div>
           </div>
@@ -416,21 +487,23 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <div className="p-4 bg-emerald-50/70 border border-emerald-200 rounded-2xl">
-            <div className="text-xs text-emerald-800 font-semibold">Total Earned Profit</div>
-            <div className="text-xl font-bold text-emerald-700 mt-1">{formatLKR(settlement.totalEarnedProfit)}</div>
-            <div className="text-[10px] text-emerald-600 mt-0.5">Calculated at {profitPct}%</div>
-          </div>
-
-          <div className="p-4 bg-blue-50/70 border border-blue-200 rounded-2xl">
-            <div className="text-xs text-blue-800 font-semibold">Settlement (Paid / Completed)</div>
-            <div className="text-xl font-bold text-blue-700 mt-1">{formatLKR(settlement.paidSettlement)}</div>
-            <div className="text-[10px] text-blue-600 mt-0.5">Transferred by HQ</div>
+            <div className="text-xs text-emerald-800 font-semibold">Pending HQ Settlements</div>
+            <div className="text-xl font-bold text-emerald-700 mt-1">{formatLKR(settlement.pendingSettlement)}</div>
+            <div className="text-[10px] text-emerald-600 mt-0.5">HO Stock ({hoProfitPct}%) + Own Stock net</div>
           </div>
 
           <div className="p-4 bg-amber-50/70 border border-amber-200 rounded-2xl">
-            <div className="text-xs text-amber-800 font-semibold">Settlement (Pending)</div>
-            <div className="text-xl font-bold text-amber-700 mt-1">{formatLKR(settlement.pendingSettlement)}</div>
-            <div className="text-[10px] text-amber-600 mt-0.5">Awaiting HQ release</div>
+            <div className="text-xs text-amber-800 font-semibold">Cash Held for HQ</div>
+            <div className="text-xl font-bold text-amber-700 mt-1">{formatLKR(settlement.totalCashHeldByAgent)}</div>
+            <div className="text-[10px] text-amber-700 mt-0.5">
+              HO DP+Doc: {formatLKR(settlement.pendingHODpDocTotal)} &bull; Cash: {formatLKR(settlement.pendingDirectCashDueToHO)}
+            </div>
+          </div>
+
+          <div className="p-4 bg-blue-50/70 border border-blue-200 rounded-2xl">
+            <div className="text-xs text-blue-800 font-semibold">Settlements Paid by HQ</div>
+            <div className="text-xl font-bold text-blue-700 mt-1">{formatLKR(settlement.paidSettlement)}</div>
+            <div className="text-[10px] text-blue-600 mt-0.5">Completed payouts</div>
           </div>
 
           <div className={`p-4 rounded-2xl border ${
@@ -445,7 +518,9 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
               {formatLKR(Math.abs(settlement.netBalancePosition))}
             </div>
             <div className="text-[10px] opacity-80 mt-0.5">
-              Less Cash Held: {formatLKR(settlement.totalCashHeldByAgent)}
+              {settlement.netBalancePosition >= 0
+                ? 'Pending Settlement - Cash Held'
+                : 'Cash Held - Pending Settlement'}
             </div>
           </div>
         </div>
@@ -470,8 +545,15 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
                 onChange={(e) => {
                   const lt = e.target.value as 'Dialog Lesi Pay' | 'Fintrex' | 'Pure Loan' | 'Cash Sale';
                   setLoanType(lt);
-                  if (lt === 'Fintrex') setDocFee(2600);
-                  else setDocFee(0);
+                  if (lt === 'Fintrex') {
+                    setDocFee(2600);
+                  } else if (lt === 'Cash Sale') {
+                    setDocFee(0);
+                    setDownPayment(0);
+                    setCashCommission(roundCurrency(mrp * (hoProfitPct / 100)));
+                  } else {
+                    setDocFee(0);
+                  }
                 }}
                 className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm"
               >
@@ -590,39 +672,132 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-slate-600 block mb-1">Retail Selling MRP (LKR) *</label>
+              <label className="text-xs font-semibold text-slate-600 block mb-1">
+                {loanType === 'Cash Sale' ? 'Cash Selling Price (LKR) *' : 'Retail Selling MRP (LKR) *'}
+              </label>
               <input
                 type="number"
                 required
                 value={mrp || ''}
-                onChange={(e) => setMrp(parseFloat(e.target.value) || 0)}
+                onChange={(e) => {
+                  const val = parseFloat(e.target.value) || 0;
+                  setMrp(val);
+                  if (loanType === 'Cash Sale') {
+                    setCashCommission(roundCurrency(val * (hoProfitPct / 100)));
+                  }
+                }}
                 placeholder="0.00"
                 className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-bold text-red-600"
               />
             </div>
 
-            <div>
-              <label className="text-xs font-semibold text-slate-600 block mb-1">Down Payment Collected</label>
-              <input
-                type="number"
-                value={downPayment || ''}
-                onChange={(e) => setDownPayment(parseFloat(e.target.value) || 0)}
-                placeholder="0.00"
-                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-semibold"
-              />
-            </div>
+            {loanType === 'Cash Sale' ? (
+              <>
+                <div>
+                  <label className="text-xs font-semibold text-slate-600 block mb-1">Shop Commission (LKR)</label>
+                  <input
+                    type="number"
+                    value={cashCommission || ''}
+                    onChange={(e) => setCashCommission(parseFloat(e.target.value) || 0)}
+                    placeholder="0.00"
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-semibold text-emerald-700"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-600 block mb-1">Due to Head Office</label>
+                  <div className="w-full px-3 py-2 bg-slate-100 border border-slate-200 rounded-xl text-sm font-bold text-rose-700">
+                    {formatLKR(Math.max(0, mrp - cashCommission))}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div>
+                  <label className="text-xs font-semibold text-slate-600 block mb-1">Down Payment Collected</label>
+                  <input
+                    type="number"
+                    value={downPayment || ''}
+                    onChange={(e) => setDownPayment(parseFloat(e.target.value) || 0)}
+                    placeholder="0.00"
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-semibold"
+                  />
+                </div>
 
-            <div>
-              <label className="text-xs font-semibold text-slate-600 block mb-1">Doc Fee (Rs. 2600)</label>
-              <input
-                type="number"
-                value={docFee || ''}
-                onChange={(e) => setDocFee(parseFloat(e.target.value) || 0)}
-                placeholder="2600.00"
-                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-semibold"
-              />
-            </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-600 block mb-1">Doc Fee (Rs. 2600)</label>
+                  <input
+                    type="number"
+                    value={docFee || ''}
+                    onChange={(e) => setDocFee(parseFloat(e.target.value) || 0)}
+                    placeholder="2600.00"
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-semibold"
+                  />
+                </div>
+              </>
+            )}
           </div>
+
+          {/* Live Stock Source Detection & 4% Rule Calculation Preview */}
+          {imei.trim().length >= 4 && (
+            <div className={`p-3.5 rounded-2xl border text-xs space-y-2 ${
+              alreadySoldInventoryItem
+                ? 'bg-amber-50 border-amber-300 text-amber-900'
+                : matchedInventoryItem
+                ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                : 'bg-blue-50 border-blue-200 text-blue-950'
+            }`}>
+              <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
+                {alreadySoldInventoryItem ? (
+                  <span>
+                    Warning: IMEI {imei} is already marked &ldquo;{alreadySoldInventoryItem.status}&rdquo; in HO Inventory!
+                  </span>
+                ) : matchedInventoryItem ? (
+                  <span>
+                    Head Office Stock Auto-Detected: {matchedInventoryItem.brand} {matchedInventoryItem.model} ({matchedInventoryItem.storage}) — Branch Profit Only ({hoProfitPct}% of MRP)
+                  </span>
+                ) : (
+                  <span>
+                    Shop Own Stock (New Supplier IMEI — Not in HO Inventory) — HQ Fee is {shopOwnCutPct}% of Full MRP
+                  </span>
+                )}
+              </div>
+
+              {loanType !== 'Cash Sale' && mrp > 0 && (
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-2 pt-1 border-t border-black/10">
+                  <div>
+                    <div className="text-[10px] opacity-75 uppercase font-semibold">Loan Amount</div>
+                    <div className="font-bold">{formatLKR(liveLoanPreview.loanAmount)}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] opacity-75 uppercase font-semibold">
+                      {liveLoanPreview.stockSource === 'HO'
+                        ? `Shop Profit (${hoProfitPct}% MRP)`
+                        : `HQ Cut (${shopOwnCutPct}% Full MRP)`}
+                    </div>
+                    <div className="font-bold">
+                      {liveLoanPreview.stockSource === 'HO'
+                        ? formatLKR(liveLoanPreview.shopProfit)
+                        : `- ${formatLKR(liveLoanPreview.hoCut)}`}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] opacity-75 uppercase font-semibold">
+                      {liveLoanPreview.stockSource === 'HO'
+                        ? 'DP + Doc Held for HQ'
+                        : 'DP + Doc Taken in Cash'}
+                    </div>
+                    <div className="font-bold">{formatLKR(downPayment + docFee)}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] opacity-75 uppercase font-semibold">HQ Settlement to Shop</div>
+                    <div className="font-bold text-sm">
+                      {formatLKR(liveLoanPreview.settlement)}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="flex justify-end gap-2 pt-2">
             <button
@@ -740,9 +915,9 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
           <div className="bg-slate-50/80 p-3 flex items-center justify-between font-bold text-slate-700">
             <span className="w-32">Dates</span>
             <span className="flex-1 px-4">Customer & Phone</span>
-            <span className="w-40">Financials</span>
+            <span className="w-48">Financials</span>
             <span className="w-32 text-center">Status</span>
-            <span className="w-24 text-right">Action</span>
+            <span className="w-28 text-right">Action</span>
           </div>
 
           {filteredSubmissions.length === 0 ? (
@@ -750,7 +925,25 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
               No submissions match current filters.
             </div>
           ) : (
-            filteredSubmissions.map(sale => (
+            filteredSubmissions.map(sale => {
+              const isCash = isCashSaleSubmission(sale);
+              const isHO = isHeadOfficeStockSale(sale);
+              const docCharge = Number(sale.docFee ?? sale.document) || 0;
+              const effectiveSettlement = getSaleEffectiveSettlement(sale, hoProfitPct, shopOwnCutPct);
+              const expected4PctFin = calculateBranchLoanFinancials({
+                mrp: Number(sale.mrp) || 0,
+                downPayment: Number(sale.downPayment) || 0,
+                docFee: docCharge,
+                stockSource: isHO ? 'HO' : 'Shop',
+                hoPercent: hoProfitPct,
+                shopOwnPercent: shopOwnCutPct,
+              });
+              const hasMathMismatch =
+                !isCash &&
+                sale.status === 'pending' &&
+                Math.abs(effectiveSettlement - expected4PctFin.settlement) > 1;
+
+              return (
               <div key={sale.id} className="p-3.5 flex items-center justify-between hover:bg-slate-50 transition">
                 <div className="w-32 space-y-0.5">
                   <div className="font-semibold text-slate-900">{sale.originalDate || '-'}</div>
@@ -758,7 +951,22 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
                 </div>
 
                 <div className="flex-1 px-4 space-y-0.5">
-                  <div className="font-bold text-slate-900">{sale.customerName}</div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-bold text-slate-900">{sale.customerName}</span>
+                    {isCash ? (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                        Cash Sale
+                      </span>
+                    ) : isHO ? (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                        HO Stock ({hoProfitPct}%)
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800">
+                        Shop Own ({shopOwnCutPct}% HQ)
+                      </span>
+                    )}
+                  </div>
                   <div className="text-slate-500 font-mono text-[11px]">
                     NIC: {sale.customerNic || '-'} &bull; Tel: {sale.customerPhone || '-'}
                   </div>
@@ -773,13 +981,38 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
                   )}
                 </div>
 
-                <div className="w-40 space-y-0.5">
+                <div className="w-48 space-y-0.5">
                   <div className="font-bold text-slate-900">MRP: {formatLKR(sale.mrp)}</div>
-                  <div className="text-[11px] text-emerald-700 font-semibold">
-                    Profit: {formatLKR((sale.mrp - (sale.downPayment || 0)) * (profitPct / 100))}
-                  </div>
-                  {sale.downPayment > 0 && (
-                    <div className="text-[10px] text-slate-500">Down Pay: {formatLKR(sale.downPayment)}</div>
+                  {isCash ? (
+                    <>
+                      <div className="text-[11px] text-rose-700 font-semibold">
+                        HQ Due: {formatLKR(sale.headOfficeDue ?? Math.max(0, (sale.cashSalePrice || sale.mrp) - (sale.shopCommission || 0)))}
+                      </div>
+                      <div className="text-[10px] text-emerald-700">
+                        Comm: {formatLKR(sale.shopCommission || 0)}
+                      </div>
+                    </>
+                  ) : isHO ? (
+                    <>
+                      <div className="text-[11px] text-emerald-700 font-semibold">
+                        Profit ({hoProfitPct}%): {formatLKR(effectiveSettlement)}
+                      </div>
+                      {(sale.downPayment > 0 || docCharge > 0) && (
+                        <div className="text-[10px] text-amber-700 font-medium">
+                          DP+Doc Held: {formatLKR((sale.downPayment || 0) + docCharge)}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <div className="text-[11px] text-emerald-700 font-semibold">
+                        Settlement: {formatLKR(effectiveSettlement)}
+                      </div>
+                      <div className="text-[10px] text-slate-500">
+                        HQ {shopOwnCutPct}%: {formatLKR(sale.hoCut ?? expected4PctFin.hoCut)}
+                        {(sale.downPayment > 0 || docCharge > 0) && ` • DP+Doc: ${formatLKR((sale.downPayment || 0) + docCharge)}`}
+                      </div>
+                    </>
                   )}
                 </div>
 
@@ -795,7 +1028,7 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
                   </span>
                 </div>
 
-                <div className="w-24 text-right">
+                <div className="w-28 text-right space-y-1">
                   {sale.status === 'correction_requested' ? (
                     <button
                       type="button"
@@ -810,12 +1043,22 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
                     >
                       Fix & Resubmit
                     </button>
+                  ) : hasMathMismatch ? (
+                    <button
+                      type="button"
+                      onClick={() => handleRecalculatePendingSale(sale)}
+                      className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-md text-[10px] font-bold transition shadow-xs"
+                      title={`Update to 4% rule (${formatLKR(expected4PctFin.settlement)})`}
+                    >
+                      Fix 4% Math
+                    </button>
                   ) : (
                     <span className="text-slate-400 text-[11px]">Recorded</span>
                   )}
                 </div>
               </div>
-            ))
+              );
+            })
           )}
         </div>
       </div>

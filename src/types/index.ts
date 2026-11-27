@@ -43,6 +43,10 @@ export interface SaleSubmission {
   docFee?: number;
   document?: number;
   settlement?: number;
+  hoCut?: number;
+  hoPercent?: number;
+  shopOwnPercent?: number;
+  calculationVersion?: string;
   cashSalePrice?: number;
   shopCommission?: number;
   headOfficeDue?: number;
@@ -82,6 +86,7 @@ export interface RegisteredShop {
   shopOwnPercent?: number;
   hoPercent?: number;
   loanCommission: number;
+  rateRuleVersion?: string;
   role?: 'shop' | 'headoffice_cashier' | string;
   isCashier?: boolean;
   status: 'active' | 'inactive';

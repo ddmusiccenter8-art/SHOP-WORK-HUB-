@@ -2,7 +2,17 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Building2, Plus, Phone, Mail, MapPin, Percent, Edit2, CheckCircle2, X, Copy, Check, KeyRound } from 'lucide-react';
 import { db, collection, query, onSnapshot, addDoc, updateDoc, doc, createShopAuthAccount } from '../../services/firebase';
 import type { RegisteredShop, InventoryItem } from '../../types';
-import { playSound, normalizeShop, normalizeSaleSubmission, normalizeInventory, doesInventoryMatchShop, formatLKR } from '../../utils';
+import {
+  playSound,
+  normalizeShop,
+  normalizeSaleSubmission,
+  normalizeInventory,
+  doesInventoryMatchShop,
+  formatLKR,
+  DEFAULT_HO_PROFIT_PERCENT,
+  DEFAULT_SHOP_OWN_HO_CUT_PERCENT,
+  calculateShopLedgerSummary
+} from '../../utils';
 
 export const ShopDirectory: React.FC = () => {
   const [shops, setShops] = useState<RegisteredShop[]>([]);
@@ -20,8 +30,8 @@ export const ShopDirectory: React.FC = () => {
   const [accountRole, setAccountRole] = useState<'shop' | 'headoffice_cashier'>('shop');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
-  const [profitPct, setProfitPct] = useState<number>(7);
-  const [hoPct, setHoPct] = useState<number>(4);
+  const [profitPct, setProfitPct] = useState<number>(DEFAULT_SHOP_OWN_HO_CUT_PERCENT);
+  const [hoPct, setHoPct] = useState<number>(DEFAULT_HO_PROFIT_PERCENT);
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
@@ -76,8 +86,10 @@ export const ShopDirectory: React.FC = () => {
           ownerName: '',
           email: s.shopId.includes('@') ? s.shopId : '',
           phone: '',
-          profitPercentage: 6,
-          loanCommission: 6,
+          profitPercentage: DEFAULT_SHOP_OWN_HO_CUT_PERCENT,
+          shopOwnPercent: DEFAULT_SHOP_OWN_HO_CUT_PERCENT,
+          hoPercent: DEFAULT_HO_PROFIT_PERCENT,
+          loanCommission: DEFAULT_SHOP_OWN_HO_CUT_PERCENT,
           status: 'active',
           createdAt: '',
         });
@@ -94,8 +106,8 @@ export const ShopDirectory: React.FC = () => {
     setAccountRole('shop');
     setPhone('');
     setAddress('');
-    setProfitPct(7);
-    setHoPct(4);
+    setProfitPct(DEFAULT_SHOP_OWN_HO_CUT_PERCENT);
+    setHoPct(DEFAULT_HO_PROFIT_PERCENT);
   };
 
   const handleSaveShop = async (e: React.FormEvent) => {
@@ -131,6 +143,7 @@ export const ShopDirectory: React.FC = () => {
         shopOwnPercent: profitPct,
         hoPercent: hoPct,
         loanCommission: profitPct,
+        rateRuleVersion: 'v2',
         role: accountRole,
         isCashier: accountRole === 'headoffice_cashier',
         status: 'active',
@@ -168,8 +181,8 @@ export const ShopDirectory: React.FC = () => {
     setAccountRole(shop.isCashier ? 'headoffice_cashier' : 'shop');
     setPhone(shop.phone || '');
     setAddress(shop.address || '');
-    setProfitPct(shop.profitPercentage || 7);
-    setHoPct(shop.hoPercent || 4);
+    setProfitPct(shop.shopOwnPercent ?? shop.profitPercentage ?? DEFAULT_SHOP_OWN_HO_CUT_PERCENT);
+    setHoPct(shop.hoPercent ?? DEFAULT_HO_PROFIT_PERCENT);
   };
 
   const handleCopyLoginLink = async (shop: RegisteredShop) => {
@@ -226,22 +239,8 @@ export const ShopDirectory: React.FC = () => {
             const shopSales = allSales.filter(s =>
               (shopEmailLow && s.shopId.toLowerCase() === shopEmailLow) || s.shopName.toLowerCase() === shopNameLow
             );
-            let hqOwesPending = 0;
-            let agentHoldsForHO = 0;
-            shopSales.forEach(s => {
-              if (s.status !== 'pending') return;
-              const isCash = s.saleType === 'Cash Sale' || s.loanType === 'Cash Sale' || s.rawStatus === 'Cash Payment Pending';
-              const isHO = s.stockSource === 'HO' || s.stockSource === 'Head Office';
-              if (isCash) {
-                const cPrice = Number(s.cashSalePrice || s.mrp || 0);
-                const cComm = Number(s.shopCommission || 0);
-                agentHoldsForHO += Number(s.headOfficeDue ?? (cPrice - cComm));
-              } else {
-                hqOwesPending += Number(s.settlement ?? (s.mrp - s.downPayment) * ((shop.profitPercentage || 6) / 100));
-                if (isHO) agentHoldsForHO += (Number(s.downPayment) || 0) + (Number(s.docFee ?? s.document) || 0);
-              }
-            });
-            const netBalance = hqOwesPending - agentHoldsForHO;
+            const shopLedger = calculateShopLedgerSummary(shopSales, shop);
+            const netBalance = shopLedger.netBalancePosition;
             const branchAvailStock = inventory.filter(i =>
               (i.status === 'Allocated' || i.status === 'Available') && doesInventoryMatchShop(i, shop)
             ).length;
@@ -262,7 +261,7 @@ export const ShopDirectory: React.FC = () => {
                 </div>
                 <span className="px-2 py-0.5 bg-red-100 text-red-700 rounded-full text-xs font-bold flex items-center gap-0.5 shrink-0">
                   <Percent className="w-3 h-3" />
-                  <span>{shop.profitPercentage || 7}%</span>
+                  <span>{shop.hoPercent ?? DEFAULT_HO_PROFIT_PERCENT}% / {shop.shopOwnPercent ?? shop.profitPercentage ?? DEFAULT_SHOP_OWN_HO_CUT_PERCENT}%</span>
                 </span>
               </div>
 
@@ -393,25 +392,37 @@ export const ShopDirectory: React.FC = () => {
                 />
               </div>
 
+              <div>
+                <label className="text-slate-600 font-semibold block mb-1">Contact Phone</label>
+                <input
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="0771234567"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
+                />
+              </div>
+
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="text-slate-600 font-semibold block mb-1">Contact Phone</label>
+                  <label className="text-slate-600 font-semibold block mb-1">HO Stock Profit (%)</label>
                   <input
-                    type="tel"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="0771234567"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
+                    type="number"
+                    step="0.1"
+                    value={hoPct}
+                    onChange={(e) => setHoPct(parseFloat(e.target.value) || 0)}
+                    placeholder="4"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-bold text-emerald-700"
                   />
                 </div>
                 <div>
-                  <label className="text-slate-600 font-semibold block mb-1">Shop Commission %</label>
+                  <label className="text-slate-600 font-semibold block mb-1">Shop Own HQ Cut (%)</label>
                   <input
                     type="number"
                     step="0.1"
                     value={profitPct}
                     onChange={(e) => setProfitPct(parseFloat(e.target.value) || 0)}
-                    placeholder="7"
+                    placeholder="4"
                     className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-bold text-red-600"
                   />
                 </div>

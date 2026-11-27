@@ -20,7 +20,21 @@ import {
   doc 
 } from '../../services/firebase';
 import type { SaleSubmission, RegisteredShop, InventoryItem } from '../../types';
-import { formatLKR, formatDateTime, playSound, normalizeShop, normalizeSaleSubmission, normalizeInventory } from '../../utils';
+import {
+  formatLKR,
+  formatDateTime,
+  playSound,
+  normalizeShop,
+  normalizeSaleSubmission,
+  normalizeInventory,
+  cleanForFirestore,
+  DEFAULT_HO_PROFIT_PERCENT,
+  DEFAULT_SHOP_OWN_HO_CUT_PERCENT,
+  calculateBranchLoanFinancials,
+  getSaleEffectiveSettlement,
+  isHeadOfficeStockSale,
+  isCashSaleSubmission
+} from '../../utils';
 
 export const AdminSubmissionsManager: React.FC = () => {
   const [rawSalesDocs, setRawSalesDocs] = useState<Array<{ id: string; raw: Record<string, unknown> }>>([]);
@@ -126,6 +140,48 @@ export const AdminSubmissionsManager: React.FC = () => {
       playSound('success');
     } catch (err) {
       alert('Error updating status: ' + String(err));
+    }
+  };
+
+  // Recalculate a pending sale under the uniform 4% rule
+  const handleAdminRecalc4Pct = async (sale: SaleSubmission) => {
+    const matchedShop = shops.find(
+      s => s.shopName.toLowerCase() === sale.shopName.toLowerCase() || (s.email && s.email.toLowerCase() === sale.shopId.toLowerCase())
+    );
+    const hoRate = matchedShop?.hoPercent ?? DEFAULT_HO_PROFIT_PERCENT;
+    const ownRate = matchedShop?.shopOwnPercent ?? matchedShop?.profitPercentage ?? DEFAULT_SHOP_OWN_HO_CUT_PERCENT;
+    const invMatch = inventory.find(i => i.imei === sale.imei || i.imei2 === sale.imei);
+    const detectedSource: 'HO' | 'Shop' = invMatch ? 'HO' : (isHeadOfficeStockSale(sale) ? 'HO' : 'Shop');
+
+    const fin = calculateBranchLoanFinancials({
+      mrp: Number(sale.mrp) || 0,
+      downPayment: Number(sale.downPayment) || 0,
+      docFee: Number(sale.docFee ?? sale.document) || 0,
+      stockSource: detectedSource,
+      hoPercent: hoRate,
+      shopOwnPercent: ownRate,
+    });
+
+    const msg =
+      `Apply uniform 4% rule to ${sale.customerName} (${sale.shopName})?\n\n` +
+      `Detected Stock Source: ${detectedSource === 'HO' ? 'HO Inventory Stock (4% Shop Profit)' : 'Shop Own Stock (4% HQ Cut on Full MRP)'}\n` +
+      `Old Settlement: ${formatLKR(sale.settlement ?? 0)}\n` +
+      `New Settlement: ${formatLKR(fin.settlement)}`;
+    if (!window.confirm(msg)) return;
+
+    try {
+      await updateDoc(doc(db, 'sales', sale.id), cleanForFirestore({
+        stockSource: detectedSource,
+        loanAmount: fin.loanAmount,
+        settlement: fin.settlement,
+        hoCut: fin.hoCut,
+        hoPercent: hoRate,
+        shopOwnPercent: ownRate,
+        calculationVersion: 'v2_4pct',
+      }));
+      playSound('success');
+    } catch (err) {
+      alert('Error recalculating: ' + String(err));
     }
   };
 
@@ -326,9 +382,9 @@ export const AdminSubmissionsManager: React.FC = () => {
           <div className="bg-slate-50 p-3 flex items-center justify-between font-bold text-slate-700">
             <span className="w-36">Shop & Dates</span>
             <span className="flex-1 px-4">Customer & Phone Details</span>
-            <span className="w-44">Device & Financing</span>
+            <span className="w-52">Device & Settlement</span>
             <span className="w-32 text-center">Status</span>
-            <span className="w-36 text-right">Head Office Actions</span>
+            <span className="w-40 text-right">Head Office Actions</span>
           </div>
 
           {filteredSubmissions.length === 0 ? (
@@ -336,7 +392,27 @@ export const AdminSubmissionsManager: React.FC = () => {
               No submissions found matching criteria.
             </div>
           ) : (
-            filteredSubmissions.map(sale => (
+            filteredSubmissions.map(sale => {
+              const matchedShop = shops.find(
+                s => s.shopName.toLowerCase() === sale.shopName.toLowerCase() || (s.email && s.email.toLowerCase() === sale.shopId.toLowerCase())
+              );
+              const hoRate = matchedShop?.hoPercent ?? DEFAULT_HO_PROFIT_PERCENT;
+              const ownRate = matchedShop?.shopOwnPercent ?? matchedShop?.profitPercentage ?? DEFAULT_SHOP_OWN_HO_CUT_PERCENT;
+              const isCash = isCashSaleSubmission(sale);
+              const isHO = isHeadOfficeStockSale(sale);
+              const docCharge = Number(sale.docFee ?? sale.document) || 0;
+              const effectiveSettlement = getSaleEffectiveSettlement(sale, hoRate, ownRate);
+              const expectedFin = calculateBranchLoanFinancials({
+                mrp: Number(sale.mrp) || 0,
+                downPayment: Number(sale.downPayment) || 0,
+                docFee: docCharge,
+                stockSource: isHO ? 'HO' : 'Shop',
+                hoPercent: hoRate,
+                shopOwnPercent: ownRate,
+              });
+              const hasMismatch = !isCash && sale.status === 'pending' && Math.abs(effectiveSettlement - expectedFin.settlement) > 1;
+
+              return (
               <div key={sale.id} className="p-3 flex items-center justify-between hover:bg-slate-50 transition">
                 <div className="w-36 space-y-0.5">
                   <div className="font-bold text-slate-900 truncate" title={sale.shopName}>
@@ -347,7 +423,22 @@ export const AdminSubmissionsManager: React.FC = () => {
                 </div>
 
                 <div className="flex-1 px-4 space-y-0.5">
-                  <div className="font-bold text-slate-900">{sale.customerName}</div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-bold text-slate-900">{sale.customerName}</span>
+                    {isCash ? (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                        Cash Sale
+                      </span>
+                    ) : isHO ? (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                        HO Stock ({hoRate}%)
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800">
+                        Shop Own ({ownRate}% HQ)
+                      </span>
+                    )}
+                  </div>
                   <div className="text-slate-500 font-mono text-[11px]">
                     NIC: {sale.customerNic || '-'} &bull; Tel: {sale.customerPhone || '-'}
                   </div>
@@ -358,13 +449,28 @@ export const AdminSubmissionsManager: React.FC = () => {
                   )}
                 </div>
 
-                <div className="w-44 space-y-0.5">
-                  <div className="font-bold text-slate-900">{sale.model}</div>
+                <div className="w-52 space-y-0.5">
+                  <div className="font-bold text-slate-900 truncate" title={sale.model}>{sale.model}</div>
                   <div className="text-slate-500 font-mono text-[11px]">IMEI: {sale.imei}</div>
                   <div className="text-[11px]">
-                    <span className="font-semibold text-slate-800">{formatLKR(sale.mrp)}</span>{' '}
+                    <span className="font-semibold text-slate-800">MRP: {formatLKR(sale.mrp)}</span>{' '}
                     <span className="text-[10px] text-slate-400">({sale.loanType})</span>
                   </div>
+                  {isCash ? (
+                    <div className="text-[11px] font-semibold text-rose-700">
+                      HQ Due: {formatLKR(sale.headOfficeDue ?? Math.max(0, (sale.cashSalePrice || sale.mrp) - (sale.shopCommission || 0)))}
+                    </div>
+                  ) : (
+                    <div className="text-[11px] font-semibold text-emerald-700">
+                      {isHO ? `Profit (${hoRate}%): ` : 'Settlement: '}
+                      {formatLKR(effectiveSettlement)}
+                      {(sale.downPayment > 0 || docCharge > 0) && (
+                        <span className="text-[10px] text-slate-500 font-normal">
+                          {' '}&bull; DP+Doc: {formatLKR((sale.downPayment || 0) + docCharge)}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div className="w-32 text-center">
@@ -379,9 +485,19 @@ export const AdminSubmissionsManager: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="w-36 flex items-center justify-end gap-1.5">
+                <div className="w-40 flex items-center justify-end gap-1.5">
                   {sale.status === 'pending' && (
                     <>
+                      {hasMismatch && (
+                        <button
+                          type="button"
+                          onClick={() => handleAdminRecalc4Pct(sale)}
+                          className="px-2 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-md text-[10px] font-bold transition shadow-xs"
+                          title={`Recalculate to 4% rule (${formatLKR(expectedFin.settlement)})`}
+                        >
+                          Fix 4%
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => handleMarkSettled(sale)}
@@ -427,7 +543,8 @@ export const AdminSubmissionsManager: React.FC = () => {
                   </button>
                 </div>
               </div>
-            ))
+              );
+            })
           )}
         </div>
       </div>
