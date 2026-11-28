@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Building2, Plus, Phone, Mail, MapPin, Percent, Edit2, CheckCircle2, X, Copy, Check, KeyRound } from 'lucide-react';
+import { Building2, Plus, Phone, Mail, MapPin, Percent, Edit2, CheckCircle2, X, Copy, Check, KeyRound, MessageCircle } from 'lucide-react';
 import { db, collection, query, onSnapshot, addDoc, updateDoc, doc, createShopAuthAccount } from '../../services/firebase';
 import type { RegisteredShop, InventoryItem } from '../../types';
 import {
@@ -185,9 +185,25 @@ export const ShopDirectory: React.FC = () => {
     setHoPct(shop.hoPercent ?? DEFAULT_HO_PROFIT_PERCENT);
   };
 
-  const handleCopyLoginLink = async (shop: RegisteredShop) => {
+  const buildShopLoginLink = (shop: RegisteredShop) => {
     const baseUrl = window.location.origin + window.location.pathname;
-    const link = shop.email ? `${baseUrl}?email=${encodeURIComponent(shop.email)}` : baseUrl;
+    return shop.email ? `${baseUrl}?email=${encodeURIComponent(shop.email)}` : baseUrl;
+  };
+
+  const formatWhatsAppNumber = (rawPhone?: string): string => {
+    const digits = String(rawPhone || '').replace(/\D/g, '');
+    if (!digits) return '';
+    if (digits.startsWith('0') && digits.length === 10) {
+      return `94${digits.slice(1)}`;
+    }
+    if (digits.length === 9 && digits.startsWith('7')) {
+      return `94${digits}`;
+    }
+    return digits;
+  };
+
+  const handleCopyLoginLink = async (shop: RegisteredShop) => {
+    const link = buildShopLoginLink(shop);
     try {
       await navigator.clipboard.writeText(link);
       setCopiedId(shop.id);
@@ -196,6 +212,27 @@ export const ShopDirectory: React.FC = () => {
     } catch {
       prompt('Copy this shop login link:', link);
     }
+  };
+
+  const handleWhatsAppLoginLink = (shop: RegisteredShop) => {
+    const link = buildShopLoginLink(shop);
+    const waNumber = formatWhatsAppNumber(shop.phone);
+    const message = [
+      `*Methmi Work Hub — Portal Login*`,
+      `Shop: ${shop.shopName}`,
+      `Role: ${shop.isCashier ? 'POS Cashier' : 'Sub-Branch Portal'}`,
+      `Login Email: ${shop.email}`,
+      ``,
+      `Direct Login Link:`,
+      link,
+    ].join('\n');
+
+    const waUrl = waNumber
+      ? `https://wa.me/${waNumber}?text=${encodeURIComponent(message)}`
+      : `https://wa.me/?text=${encodeURIComponent(message)}`;
+
+    playSound('beep');
+    window.open(waUrl, '_blank', 'noopener,noreferrer');
   };
 
   return (
@@ -306,17 +343,28 @@ export const ShopDirectory: React.FC = () => {
                 <span className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1">
                   <CheckCircle2 className="w-3.5 h-3.5" /> Active
                 </span>
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2.5">
                   {shop.email && (
-                    <button
-                      type="button"
-                      onClick={() => handleCopyLoginLink(shop)}
-                      className="flex items-center gap-1 text-blue-600 hover:text-blue-800 font-semibold transition"
-                      title="Copy direct login link for this shop"
-                    >
-                      {copiedId === shop.id ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                      <span>{copiedId === shop.id ? 'Copied!' : 'Login Link'}</span>
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleWhatsAppLoginLink(shop)}
+                        className="flex items-center gap-1 px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg font-bold transition"
+                        title={shop.phone ? `Send login link via WhatsApp to ${shop.phone}` : 'Share login link via WhatsApp'}
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>WhatsApp</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyLoginLink(shop)}
+                        className="flex items-center gap-1 text-blue-600 hover:text-blue-800 font-semibold transition"
+                        title="Copy direct login link for this shop"
+                      >
+                        {copiedId === shop.id ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{copiedId === shop.id ? 'Copied!' : 'Copy'}</span>
+                      </button>
+                    </>
                   )}
                   {!shop.id.startsWith('hist_') && (
                     <button
