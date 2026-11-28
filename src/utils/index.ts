@@ -45,6 +45,17 @@ export const DEFAULT_HO_PROFIT_PERCENT = 4;
 export const DEFAULT_SHOP_OWN_HO_CUT_PERCENT = 4;
 export const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 
+/**
+ * Extracts and validates a 15-digit numeric IMEI barcode (rejecting alphanumeric serial numbers and 12/13-digit EAN/UPC codes).
+ */
+export function extractValidImei1(raw: string): string | null {
+  const cleaned = String(raw || '').trim().replace(/^IMEI[:\s-]*/i, '');
+  if (/^\d{15}$/.test(cleaned)) {
+    return cleaned;
+  }
+  return null;
+}
+
 export interface CompressedReceiptResult {
   dataUrl: string;
   sizeKb: number;
@@ -539,6 +550,11 @@ export function normalizeMainShopSale(id: string, raw: Record<string, unknown>):
     netProfit: raw.netProfit !== undefined ? Number(raw.netProfit) : undefined,
     downPayment: raw.downPayment !== undefined ? Number(raw.downPayment) : undefined,
     docFee: raw.docFee !== undefined ? Number(raw.docFee) : undefined,
+    tenureMonths: raw.tenureMonths !== undefined ? Number(raw.tenureMonths) : undefined,
+    monthlyRental: raw.monthlyRental !== undefined ? Number(raw.monthlyRental) : undefined,
+    warranty: raw.warranty ? String(raw.warranty) : undefined,
+    companySupplied: Boolean(raw.companySupplied),
+    isNonInventory: Boolean(raw.isNonInventory),
     staffName: raw.staffName ? String(raw.staffName) : undefined,
     staffFee: Number(raw.staffFee ?? raw.activatorCommission ?? 0),
     staffPaid: Boolean(raw.staffPaid || raw.staffPaymentStatus === 'Paid'),

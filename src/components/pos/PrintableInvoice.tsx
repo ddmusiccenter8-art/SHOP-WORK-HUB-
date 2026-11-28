@@ -49,6 +49,10 @@ export const PrintableInvoice: React.FC<PrintableInvoiceProps> = ({ sale, branch
           </div>
           <div className="font-mono font-bold text-red-600 text-base">{sale.invoiceNumber}</div>
           <div className="text-xs text-slate-600">Date: {sale.date} {sale.timestamp ? `(${sale.timestamp})` : ''}</div>
+          <div className="text-xs text-slate-600">
+            Plan: <span className="font-semibold text-slate-900">{sale.saleType || sale.paymentMethod}</span>
+            {sale.tenureMonths ? <span className="font-semibold text-blue-700"> ({sale.tenureMonths} Months)</span> : null}
+          </div>
           <div className="text-xs text-slate-600">Payment: <span className="font-semibold text-slate-900">{sale.paymentMethod}</span></div>
           <div className="text-xs text-slate-600">Cashier: <span className="font-medium">{sale.cashierName}</span></div>
         </div>
@@ -81,7 +85,7 @@ export const PrintableInvoice: React.FC<PrintableInvoiceProps> = ({ sale, branch
                 <div>{item.imei}</div>
                 {item.imei2 && <div className="text-slate-400">{item.imei2}</div>}
               </td>
-              <td className="py-2 px-2 text-center text-slate-600">1 Year Company</td>
+              <td className="py-2 px-2 text-center text-slate-600">{item.warranty || sale.warranty || '1 Year Company'}</td>
               <td className="py-2 px-2 text-center font-bold">1</td>
               <td className="py-2 px-3 text-right font-medium">{formatLKR(item.mrp)}</td>
               <td className="py-2 px-3 text-right font-bold text-slate-900">{formatLKR(item.finalPrice)}</td>
@@ -107,6 +111,12 @@ export const PrintableInvoice: React.FC<PrintableInvoiceProps> = ({ sale, branch
             <div className="flex justify-between py-1 border-b border-slate-100 text-blue-700 font-medium">
               <span>Down Payment:</span>
               <span>{formatLKR(sale.downPayment)}</span>
+            </div>
+          ) : null}
+          {sale.tenureMonths && sale.monthlyRental && sale.monthlyRental > 0 ? (
+            <div className="flex justify-between py-1 border-b border-slate-100 text-slate-700">
+              <span>Installment ({sale.tenureMonths}M):</span>
+              <span className="font-semibold">{formatLKR(sale.monthlyRental)}/mo</span>
             </div>
           ) : null}
           {sale.totalDiscount > 0 && (

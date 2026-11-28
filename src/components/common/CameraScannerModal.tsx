@@ -1,104 +1,205 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
-import { Camera, X, Zap, ZoomIn, ZoomOut } from 'lucide-react';
-import { playSound } from '../../utils';
+import { Camera, X, Zap, ZoomIn, ZoomOut, ShieldCheck } from 'lucide-react';
+import { extractValidImei1, playSound } from '../../utils';
 
 interface CameraScannerModalProps {
   isOpen: boolean;
   onClose: () => void;
   onScanSuccess: (decodedText: string) => void;
   title?: string;
+  /** When 'imei1' (default), prioritizes narrow slit focus + 15-digit IMEI 1 filtering so S/N & IMEI 2 are ignored. */
+  mode?: 'imei1' | 'any';
 }
 
 export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
   isOpen,
   onClose,
   onScanSuccess,
-  title = 'Scan Barcode / IMEI'
+  title = 'Scan IMEI 1 Barcode',
+  mode = 'imei1',
 }) => {
   const scannerRef = useRef<Html5Qrcode | null>(null);
+  const onScanSuccessRef = useRef(onScanSuccess);
+  const onCloseRef = useRef(onClose);
+
+  const [strictImeiOnly, setStrictImeiOnly] = useState(mode === 'imei1');
+  const strictImeiRef = useRef(strictImeiOnly);
+
   const [torchOn, setTorchOn] = useState(false);
   const [hasTorch, setHasTorch] = useState(false);
   const [zoomLevel, setZoomLevel] = useState(1);
   const [statusText, setStatusText] = useState('Initializing camera...');
+  const [ignoredHint, setIgnoredHint] = useState<string | null>(null);
+
+  useEffect(() => {
+    onScanSuccessRef.current = onScanSuccess;
+  }, [onScanSuccess]);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    strictImeiRef.current = strictImeiOnly;
+  }, [strictImeiOnly]);
+
+  useEffect(() => {
+    setStrictImeiOnly(mode === 'imei1');
+  }, [mode, isOpen]);
 
   useEffect(() => {
     if (!isOpen) {
       if (scannerRef.current) {
-        scannerRef.current.stop().catch(() => {}).finally(() => {
-          scannerRef.current = null;
-        });
+        const current = scannerRef.current;
+        scannerRef.current = null;
+        current.stop().catch(() => {});
       }
       return;
     }
+
+    let cancelled = false;
+    setIgnoredHint(null);
+    setTorchOn(false);
+    setHasTorch(false);
+    setZoomLevel(1);
+    setStatusText('Starting HD camera...');
 
     const scannerId = 'barcode-scanner-viewport';
     const html5QrCode = new Html5Qrcode(scannerId, {
       formatsToSupport: [
         Html5QrcodeSupportedFormats.CODE_128,
-        Html5QrcodeSupportedFormats.EAN_13,
-        Html5QrcodeSupportedFormats.QR_CODE,
         Html5QrcodeSupportedFormats.CODE_39,
-        Html5QrcodeSupportedFormats.UPC_A
+        Html5QrcodeSupportedFormats.ITF,
+        Html5QrcodeSupportedFormats.EAN_13,
+        Html5QrcodeSupportedFormats.UPC_A,
+        Html5QrcodeSupportedFormats.QR_CODE,
+        Html5QrcodeSupportedFormats.DATA_MATRIX,
       ],
-      verbose: false
+      verbose: false,
     });
     scannerRef.current = html5QrCode;
 
+    // Narrow horizontal slit viewfinder helps target strictly IMEI 1 without grabbing IMEI 2 or S/N stacked below
     const config = {
-      fps: 15,
-      qrbox: { width: 280, height: 160 },
-      aspectRatio: 1.0,
+      fps: 20,
+      qrbox: (viewW: number, viewH: number) => ({
+        width: Math.min(Math.round(viewW * 0.86), 340),
+        height: Math.min(Math.max(76, Math.round(viewH * 0.24)), 105),
+      }),
+      videoConstraints: {
+        facingMode: { ideal: 'environment' },
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+      },
       experimentalFeatures: {
-        useBarCodeDetectorIfSupported: true
+        useBarCodeDetectorIfSupported: true,
+      },
+    };
+
+    const handleDetected = (decodedText: string) => {
+      if (cancelled) return;
+      const raw = decodedText.trim();
+
+      if (strictImeiRef.current) {
+        const validImei1 = extractValidImei1(raw);
+        if (!validImei1) {
+          setIgnoredHint(`Skipped non-IMEI code "${raw.slice(0, 20)}" — aim laser on 15-digit IMEI 1`);
+          return;
+        }
+        cancelled = true;
+        playSound('beep');
+        onScanSuccessRef.current(validImei1);
+        const cur = scannerRef.current;
+        scannerRef.current = null;
+        if (cur) {
+          cur.stop().catch(() => {}).finally(() => onCloseRef.current());
+        } else {
+          onCloseRef.current();
+        }
+        return;
+      }
+
+      cancelled = true;
+      playSound('beep');
+      onScanSuccessRef.current(raw);
+      const cur = scannerRef.current;
+      scannerRef.current = null;
+      if (cur) {
+        cur.stop().catch(() => {}).finally(() => onCloseRef.current());
+      } else {
+        onCloseRef.current();
       }
     };
 
-    html5QrCode.start(
-      { facingMode: "environment" },
-      config,
-      (decodedText) => {
-        playSound('beep');
-        onScanSuccess(decodedText.trim());
-        html5QrCode.stop().catch(() => {}).finally(() => {
-          scannerRef.current = null;
-          onClose();
-        });
-      },
-      () => {
-        // Scanning in progress
-      }
-    ).then(() => {
-      setStatusText('Align barcode/IMEI within the laser frame');
-      // Check torch and zoom capabilities
+    const startScanner = async () => {
       try {
-        const track = (html5QrCode as unknown as { getRunningTrackCapabilities?: () => MediaTrackCapabilities }).getRunningTrackCapabilities?.();
-        if (track && 'torch' in track) setHasTorch(true);
-      } catch {}
-    }).catch(err => {
-      console.error("Camera init error:", err);
-      setStatusText('Unable to access camera. Please allow camera permissions.');
-    });
+        await html5QrCode.start(
+          { facingMode: 'environment' },
+          config,
+          handleDetected,
+          () => {}
+        );
+      } catch {
+        // Fallback to any available camera (useful on laptops/desktops with only front webcam)
+        await html5QrCode.start(
+          { facingMode: 'user' },
+          { fps: 18, qrbox: { width: 290, height: 90 } },
+          handleDetected,
+          () => {}
+        );
+      }
+    };
+
+    startScanner()
+      .then(() => {
+        if (cancelled) return;
+        setStatusText(
+          strictImeiRef.current
+            ? 'Aim red laser line ONLY across the top IMEI 1 barcode (15 digits)'
+            : 'Align barcode within the red laser frame'
+        );
+        try {
+          const trackCaps = (
+            html5QrCode as unknown as {
+              getRunningTrackCapabilities?: () => MediaTrackCapabilities;
+              applyVideoConstraints?: (c: object) => Promise<void>;
+            }
+          );
+          const caps = trackCaps.getRunningTrackCapabilities?.();
+          if (caps && 'torch' in caps) setHasTorch(true);
+          // Request continuous auto-focus if camera supports it
+          trackCaps.applyVideoConstraints?.({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+        } catch {
+          // Capabilities check optional
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.error('Camera init error:', err);
+        setStatusText('Unable to start camera. Check browser camera permissions and try again.');
+      });
 
     return () => {
+      cancelled = true;
       if (scannerRef.current) {
-        scannerRef.current.stop().catch(() => {}).finally(() => {
-          scannerRef.current = null;
-        });
+        const cur = scannerRef.current;
+        scannerRef.current = null;
+        cur.stop().catch(() => {});
       }
     };
-  }, [isOpen, onClose, onScanSuccess]);
+  }, [isOpen]);
 
   const toggleTorch = async () => {
     if (!scannerRef.current) return;
     try {
       const nextTorch = !torchOn;
       await (scannerRef.current as unknown as { applyVideoConstraints: (c: object) => Promise<void> }).applyVideoConstraints({
-        advanced: [{ torch: nextTorch }]
+        advanced: [{ torch: nextTorch }],
       });
       setTorchOn(nextTorch);
     } catch (e) {
-      console.warn("Torch error:", e);
+      console.warn('Torch error:', e);
     }
   };
 
@@ -107,11 +208,11 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
     try {
       const newZoom = Math.min(Math.max(zoomLevel + delta, 1), 3);
       await (scannerRef.current as unknown as { applyVideoConstraints: (c: object) => Promise<void> }).applyVideoConstraints({
-        advanced: [{ zoom: newZoom }]
+        advanced: [{ zoom: newZoom }],
       });
       setZoomLevel(newZoom);
     } catch (e) {
-      console.warn("Zoom error:", e);
+      console.warn('Zoom error:', e);
     }
   };
 
@@ -127,6 +228,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
             <span>{title}</span>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition"
           >
@@ -135,22 +237,48 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
         </div>
 
         {/* Viewport */}
-        <div className="relative w-full aspect-square bg-black flex items-center justify-center overflow-hidden">
+        <div className="relative w-full aspect-[4/3] bg-black flex items-center justify-center overflow-hidden">
           <div id="barcode-scanner-viewport" className="w-full h-full" />
-          
-          {/* Viewfinder laser animation */}
+
+          {/* Narrow Slit Laser Guide */}
           <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
-            <div className="w-64 h-36 border-2 border-dashed border-red-500/70 rounded-xl relative">
-              <div className="absolute inset-x-0 h-0.5 bg-red-500 animate-pulse top-1/2 -translate-y-1/2 shadow-[0_0_8px_#ef4444]" />
+            <div className="w-[84%] max-w-[330px] h-[88px] border-2 border-red-500 rounded-xl relative shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]">
+              <div className="absolute inset-x-2 h-0.5 bg-red-500 animate-pulse top-1/2 -translate-y-1/2 shadow-[0_0_10px_#ef4444]" />
+              <span className="absolute -top-5 left-2 text-[10px] font-bold uppercase tracking-wider text-red-400 bg-black/70 px-1.5 py-0.5 rounded">
+                {strictImeiOnly ? 'IMEI 1 ONLY (15 DIGITS)' : 'BARCODE TARGET'}
+              </span>
             </div>
           </div>
         </div>
 
         {/* Status & Controls */}
-        <div className="p-4 bg-slate-900/90 border-t border-slate-800 space-y-3">
-          <p className="text-center text-xs text-slate-400">{statusText}</p>
+        <div className="p-4 bg-slate-900/95 border-t border-slate-800 space-y-3">
+          <p className="text-center text-xs text-slate-300">{statusText}</p>
+          {ignoredHint && (
+            <p className="text-center text-[11px] text-amber-400 font-medium bg-amber-950/50 border border-amber-800/60 rounded-lg px-2 py-1">
+              {ignoredHint}
+            </p>
+          )}
 
-          <div className="flex items-center justify-center gap-3">
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const next = !strictImeiOnly;
+                setStrictImeiOnly(next);
+                setIgnoredHint(null);
+              }}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                strictImeiOnly
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+              }`}
+              title="Ignore S/N, EAN-13, and non-IMEI codes automatically"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              <span>{strictImeiOnly ? 'IMEI 1 Lock: ON' : 'Accept Any Code'}</span>
+            </button>
+
             {hasTorch && (
               <button
                 type="button"
@@ -160,26 +288,26 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
                 }`}
               >
                 <Zap className="w-4 h-4" />
-                <span>{torchOn ? 'Torch On' : 'Torch'}</span>
+                <span>{torchOn ? 'Flash On' : 'Flash'}</span>
               </button>
             )}
 
             <button
               type="button"
               onClick={() => handleZoom(0.5)}
-              className="flex items-center gap-1 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-xs text-slate-300 transition"
+              className="flex items-center gap-1 px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-xs text-slate-300 transition"
             >
               <ZoomIn className="w-4 h-4" />
-              <span>Zoom +</span>
+              <span>+</span>
             </button>
 
             <button
               type="button"
               onClick={() => handleZoom(-0.5)}
-              className="flex items-center gap-1 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-xs text-slate-300 transition"
+              className="flex items-center gap-1 px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-xs text-slate-300 transition"
             >
               <ZoomOut className="w-4 h-4" />
-              <span>Zoom -</span>
+              <span>-</span>
             </button>
           </div>
         </div>

@@ -113,25 +113,31 @@ export interface MainShopSaleItem {
   buyPrice?: number;
   discount?: number;
   finalPrice: number;
+  warranty?: string;
   inventoryDocId?: string;
 }
 
 export interface MainShopSale {
   id: string;
   invoiceNumber: string;
-  saleType?: 'Cash Sale' | 'Dialog Lesi Pay' | 'Fintrex Loan' | string;
+  saleType?: string;
   source?: string;
   customerName: string;
   customerNic?: string;
   customerPhone?: string;
   items: MainShopSaleItem[];
-  paymentMethod: 'Cash' | 'Card' | 'Bank Transfer' | 'Dialog Lesi Pay' | 'Multiple' | string;
+  paymentMethod: string;
   totalMrp: number;
   totalDiscount: number;
   netTotal: number;
   netProfit?: number;
   downPayment?: number;
   docFee?: number;
+  tenureMonths?: number;
+  monthlyRental?: number;
+  warranty?: string;
+  companySupplied?: boolean;
+  isNonInventory?: boolean;
   staffName?: string;
   staffFee?: number;
   staffPaid?: boolean;
