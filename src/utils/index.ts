@@ -43,6 +43,72 @@ function toIsoDateTime(val: unknown, fallbackDate?: string): string {
 
 export const DEFAULT_HO_PROFIT_PERCENT = 4;
 export const DEFAULT_SHOP_OWN_HO_CUT_PERCENT = 4;
+export const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
+
+export interface CompressedReceiptResult {
+  dataUrl: string;
+  sizeKb: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Compresses an uploaded bank receipt image in-browser so it stays small (typically 30-70 KB)
+ * while remaining crisp enough to read transfer references and amounts.
+ */
+export async function compressReceiptImage(file: File, maxKb = 75): Promise<CompressedReceiptResult> {
+  const imageUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Could not read selected image file.'));
+      el.src = imageUrl;
+    });
+
+    const maxDimensions = [900, 720, 560, 440];
+    const qualities = [0.72, 0.56, 0.42, 0.32];
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas 2D context is not available.');
+
+    let bestDataUrl = '';
+    let bestWidth = img.naturalWidth || img.width;
+    let bestHeight = img.naturalHeight || img.height;
+    let bestSizeKb = Infinity;
+
+    for (const maxDim of maxDimensions) {
+      const origW = img.naturalWidth || img.width || 1;
+      const origH = img.naturalHeight || img.height || 1;
+      const scale = Math.min(1, maxDim / Math.max(origW, origH));
+      const w = Math.max(1, Math.round(origW * scale));
+      const h = Math.max(1, Math.round(origH * scale));
+      canvas.width = w;
+      canvas.height = h;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+
+      for (const q of qualities) {
+        const dataUrl = canvas.toDataURL('image/jpeg', q);
+        const sizeKb = Math.max(1, Math.round(((dataUrl.length - 'data:image/jpeg;base64,'.length) * 3) / 4 / 1024));
+        if (sizeKb < bestSizeKb) {
+          bestDataUrl = dataUrl;
+          bestWidth = w;
+          bestHeight = h;
+          bestSizeKb = sizeKb;
+        }
+        if (sizeKb <= maxKb) {
+          return { dataUrl, sizeKb, width: w, height: h };
+        }
+      }
+    }
+
+    return { dataUrl: bestDataUrl, sizeKb: bestSizeKb, width: bestWidth, height: bestHeight };
+  } finally {
+    URL.revokeObjectURL(imageUrl);
+  }
+}
 
 export function roundCurrency(value: number): number {
   return Math.round(((Number(value) || 0) + Number.EPSILON) * 100) / 100;
@@ -324,6 +390,12 @@ export function normalizeSaleSubmission(
 
   const rawStatus = String(raw.status || 'Pending');
   const payStatus = String(raw.paymentStatus || '');
+  const branchConfirmed = Boolean(
+    raw.branchConfirmed === true ||
+    rawStatus === 'Confirmed' ||
+    rawStatus === 'Completed'
+  );
+  const isPaymentSentOnly = rawStatus === 'Payment Sent' && !branchConfirmed;
   const isPaid =
     rawStatus === 'paid' ||
     payStatus === 'Paid' ||
@@ -339,6 +411,16 @@ export function normalizeSaleSubmission(
 
   const normalizedStatus: SaleSubmission['status'] = isPaid
     ? 'paid'
+    : isCorrection
+    ? 'correction_requested'
+    : isRejected
+    ? 'rejected'
+    : 'pending';
+
+  const workflowStage: SaleSubmission['workflowStage'] = isPaymentSentOnly
+    ? 'payment_sent'
+    : isPaid
+    ? 'completed'
     : isCorrection
     ? 'correction_requested'
     : isRejected
@@ -385,8 +467,22 @@ export function normalizeSaleSubmission(
     staffPaid: Boolean(raw.staffPaid || raw.staffPaymentStatus === 'Paid'),
     staffPaidAt: raw.staffPaidAt ? String(raw.staffPaidAt) : undefined,
     status: normalizedStatus,
+    workflowStage,
     rawStatus,
     paymentStatus: payStatus,
+    settledAmount: raw.settledAmount !== undefined && raw.settledAmount !== null ? Number(raw.settledAmount) : undefined,
+    settlementReference: raw.settlementReference
+      ? String(raw.settlementReference)
+      : raw.fintrexPayment
+      ? String(raw.fintrexPayment)
+      : undefined,
+    hasReceiptPhoto: Boolean(raw.hasReceiptPhoto || raw.receiptImageData),
+    receiptSizeKb: raw.receiptSizeKb !== undefined && raw.receiptSizeKb !== null ? Number(raw.receiptSizeKb) : undefined,
+    receiptImageData: raw.receiptImageData ? String(raw.receiptImageData) : undefined,
+    branchConfirmed,
+    branchConfirmedAt: raw.branchConfirmedAt ? String(raw.branchConfirmedAt) : undefined,
+    completedAt: raw.completedAt !== undefined && raw.completedAt !== null ? Number(raw.completedAt) : undefined,
+    autoDeleteAt: raw.autoDeleteAt !== undefined && raw.autoDeleteAt !== null ? Number(raw.autoDeleteAt) : undefined,
     nicClearStatus: raw.nicClearStatus ? String(raw.nicClearStatus) : undefined,
     nicClearReason: raw.nicClearReason ? String(raw.nicClearReason) : undefined,
     oldSpNumber: raw.oldSpNumber ? String(raw.oldSpNumber) : undefined,

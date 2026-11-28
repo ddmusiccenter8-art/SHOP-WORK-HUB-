@@ -35,6 +35,8 @@ import {
   roundCurrency
 } from '../../utils';
 import { CameraScannerModal } from '../common/CameraScannerModal';
+import { SettlementProofModal } from '../common/SettlementProofModal';
+import { cleanupExpiredCompletedSales } from '../../services/settlementReceipts';
 
 interface BranchDashboardProps {
   currentShopName?: string;
@@ -53,8 +55,12 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
   const [allInventory, setAllInventory] = useState<InventoryItem[]>([]);
 
   // Submissions Filter
-  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'paid' | 'correction_requested'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'payment_sent' | 'paid' | 'correction_requested'>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [branchVerifyTarget, setBranchVerifyTarget] = useState<{
+    sale: SaleSubmission;
+    expectedSettlement: number;
+  } | null>(null);
 
   // New Submission Form
   const [showNewEntry, setShowNewEntry] = useState(false);
@@ -236,6 +242,17 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
     return calculateShopLedgerSummary(submissions, activeShop);
   }, [submissions, activeShop]);
 
+  // Auto-delete completed files once 1 year (365 days) has elapsed
+  useEffect(() => {
+    if (submissions.length === 0) return;
+    cleanupExpiredCompletedSales(submissions);
+  }, [submissions]);
+
+  const awaitingBranchConfirmCount = useMemo(
+    () => submissions.filter(s => s.workflowStage === 'payment_sent').length,
+    [submissions]
+  );
+
   // Fix an existing pending submission whose saved settlement predates the 4% rule
   const handleRecalculatePendingSale = async (sale: SaleSubmission, sourceOverride?: 'HO' | 'Shop') => {
     const invMatch = allInventory.find(i => i.imei === sale.imei || i.imei2 === sale.imei);
@@ -410,7 +427,11 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
   // Filter submissions list
   const filteredSubmissions = useMemo(() => {
     return submissions.filter(s => {
-      if (statusFilter !== 'all' && s.status !== statusFilter) return false;
+      if (statusFilter === 'payment_sent') {
+        if (s.workflowStage !== 'payment_sent') return false;
+      } else if (statusFilter !== 'all' && s.status !== statusFilter) {
+        return false;
+      }
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         return (
@@ -893,8 +914,8 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
               />
             </div>
 
-            <div className="flex gap-1">
-              {(['all', 'pending', 'paid', 'correction_requested'] as const).map(st => (
+            <div className="flex flex-wrap gap-1">
+              {(['all', 'pending', 'payment_sent', 'paid', 'correction_requested'] as const).map(st => (
                 <button
                   key={st}
                   type="button"
@@ -903,12 +924,31 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
                     statusFilter === st ? 'bg-red-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                   }`}
                 >
-                  {st.replace('_', ' ')}
+                  {st === 'payment_sent'
+                    ? `Verify Slip (${awaitingBranchConfirmCount})`
+                    : st === 'paid'
+                    ? 'Paid / Done'
+                    : st.replace('_', ' ')}
                 </button>
               ))}
             </div>
           </div>
         </div>
+
+        {awaitingBranchConfirmCount > 0 && statusFilter !== 'payment_sent' && (
+          <div className="p-3 bg-blue-50 border border-blue-200 rounded-2xl flex flex-wrap items-center justify-between gap-2 text-xs text-blue-900">
+            <span className="font-semibold">
+              {awaitingBranchConfirmCount} settlement(s) sent by Head Office — please inspect the bank slip / reference & confirm receipt to complete.
+            </span>
+            <button
+              type="button"
+              onClick={() => setStatusFilter('payment_sent')}
+              className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold transition"
+            >
+              Review & Confirm ({awaitingBranchConfirmCount})
+            </button>
+          </div>
+        )}
 
         {/* Submissions Table */}
         <div className="border border-slate-200 rounded-2xl overflow-hidden divide-y divide-slate-100 text-xs bg-white/70">
@@ -944,7 +984,17 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
                 Math.abs(effectiveSettlement - expected4PctFin.settlement) > 1;
 
               return (
-              <div key={sale.id} className="p-3.5 flex items-center justify-between hover:bg-slate-50 transition">
+              <div
+                key={sale.id}
+                onClick={() => {
+                  if (sale.status === 'paid' || sale.hasReceiptPhoto || sale.settlementReference) {
+                    setBranchVerifyTarget({ sale, expectedSettlement: effectiveSettlement });
+                  }
+                }}
+                className={`p-3.5 flex items-center justify-between hover:bg-slate-50 transition ${
+                  sale.status === 'paid' || sale.hasReceiptPhoto || sale.settlementReference ? 'cursor-pointer' : ''
+                }`}
+              >
                 <div className="w-32 space-y-0.5">
                   <div className="font-semibold text-slate-900">{sale.originalDate || '-'}</div>
                   <div className="text-[10px] text-slate-400">Entry: {formatDateTime(sale.systemDate)}</div>
@@ -966,6 +1016,11 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
                         Shop Own ({shopOwnCutPct}% HQ)
                       </span>
                     )}
+                    {sale.hasReceiptPhoto && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-100 text-purple-800">
+                        Bank Slip
+                      </span>
+                    )}
                   </div>
                   <div className="text-slate-500 font-mono text-[11px]">
                     NIC: {sale.customerNic || '-'} &bull; Tel: {sale.customerPhone || '-'}
@@ -973,6 +1028,11 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
                   <div className="text-[11px] font-semibold text-slate-700">
                     {sale.model} &bull; <span className="font-mono text-slate-500">IMEI: {sale.imei}</span>
                   </div>
+                  {sale.settlementReference && (
+                    <div className="text-[10px] text-blue-700 font-medium truncate max-w-md">
+                      HQ Ref: {sale.settlementReference}
+                    </div>
+                  )}
                   {sale.correctionReason && (
                     <div className="mt-1 p-1.5 bg-red-50 border border-red-200 rounded-md text-red-700 font-semibold text-[11px] flex items-center gap-1">
                       <AlertCircle className="w-3.5 h-3.5 shrink-0" />
@@ -995,7 +1055,7 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
                   ) : isHO ? (
                     <>
                       <div className="text-[11px] text-emerald-700 font-semibold">
-                        Profit ({hoProfitPct}%): {formatLKR(effectiveSettlement)}
+                        Profit ({hoProfitPct}%): {formatLKR(sale.settledAmount ?? effectiveSettlement)}
                       </div>
                       {(sale.downPayment > 0 || docCharge > 0) && (
                         <div className="text-[10px] text-amber-700 font-medium">
@@ -1006,7 +1066,7 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
                   ) : (
                     <>
                       <div className="text-[11px] text-emerald-700 font-semibold">
-                        Settlement: {formatLKR(effectiveSettlement)}
+                        Settlement: {formatLKR(sale.settledAmount ?? effectiveSettlement)}
                       </div>
                       <div className="text-[10px] text-slate-500">
                         HQ {shopOwnCutPct}%: {formatLKR(sale.hoCut ?? expected4PctFin.hoCut)}
@@ -1016,20 +1076,41 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
                   )}
                 </div>
 
-                <div className="w-32 text-center">
+                <div className="w-32 text-center space-y-0.5">
                   <span className={`inline-block px-2.5 py-1 rounded-full text-[10px] font-bold ${
-                    sale.status === 'paid'
+                    sale.workflowStage === 'payment_sent'
+                      ? 'bg-blue-100 text-blue-800 border border-blue-200'
+                      : sale.status === 'paid'
                       ? 'bg-emerald-100 text-emerald-800'
                       : sale.status === 'correction_requested'
                       ? 'bg-rose-100 text-rose-800 border border-rose-300'
                       : 'bg-amber-100 text-amber-800'
                   }`}>
-                    {sale.status === 'correction_requested' ? '⚠️ Need Correction' : sale.status.toUpperCase()}
+                    {sale.workflowStage === 'payment_sent'
+                      ? 'PAYMENT SENT'
+                      : sale.status === 'paid'
+                      ? 'COMPLETED'
+                      : sale.status === 'correction_requested'
+                      ? 'Need Correction'
+                      : 'PENDING'}
                   </span>
+                  {sale.autoDeleteAt && (
+                    <div className="text-[9px] text-slate-400">
+                      Exp: {new Date(sale.autoDeleteAt).toLocaleDateString('en-GB')}
+                    </div>
+                  )}
                 </div>
 
-                <div className="w-28 text-right space-y-1">
-                  {sale.status === 'correction_requested' ? (
+                <div className="w-28 text-right space-y-1" onClick={(e) => e.stopPropagation()}>
+                  {sale.workflowStage === 'payment_sent' ? (
+                    <button
+                      type="button"
+                      onClick={() => setBranchVerifyTarget({ sale, expectedSettlement: effectiveSettlement })}
+                      className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-[11px] font-bold transition shadow-xs"
+                    >
+                      Verify & Confirm
+                    </button>
+                  ) : sale.status === 'correction_requested' ? (
                     <button
                       type="button"
                       onClick={() => {
@@ -1051,6 +1132,14 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
                       title={`Update to 4% rule (${formatLKR(expected4PctFin.settlement)})`}
                     >
                       Fix 4% Math
+                    </button>
+                  ) : sale.status === 'paid' && (sale.hasReceiptPhoto || sale.settlementReference) ? (
+                    <button
+                      type="button"
+                      onClick={() => setBranchVerifyTarget({ sale, expectedSettlement: effectiveSettlement })}
+                      className="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-md text-[11px] font-bold transition"
+                    >
+                      View Slip
                     </button>
                   ) : (
                     <span className="text-slate-400 text-[11px]">Recorded</span>
@@ -1140,6 +1229,14 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
           </div>
         </div>
       )}
+
+      {/* Branch Settlement Slip & Confirmation Modal */}
+      <SettlementProofModal
+        sale={branchVerifyTarget?.sale || null}
+        mode="branch"
+        expectedSettlement={branchVerifyTarget?.expectedSettlement || 0}
+        onClose={() => setBranchVerifyTarget(null)}
+      />
 
       {/* Barcode Camera Scanner */}
       <CameraScannerModal

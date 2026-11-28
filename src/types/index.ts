@@ -56,8 +56,18 @@ export interface SaleSubmission {
   staffPaid?: boolean;
   staffPaidAt?: string;
   status: 'pending' | 'paid' | 'rejected' | 'correction_requested';
+  workflowStage?: 'pending' | 'correction_requested' | 'payment_sent' | 'completed' | 'rejected';
   rawStatus?: string;
   paymentStatus?: string;
+  settledAmount?: number;
+  settlementReference?: string;
+  hasReceiptPhoto?: boolean;
+  receiptSizeKb?: number;
+  receiptImageData?: string;
+  branchConfirmed?: boolean;
+  branchConfirmedAt?: string;
+  completedAt?: number;
+  autoDeleteAt?: number;
   nicClearStatus?: string;
   nicClearReason?: string;
   oldSpNumber?: string;

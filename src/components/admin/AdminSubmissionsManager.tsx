@@ -35,6 +35,11 @@ import {
   isHeadOfficeStockSale,
   isCashSaleSubmission
 } from '../../utils';
+import {
+  cleanupExpiredCompletedSales,
+  resetSettlementAndReceipt,
+} from '../../services/settlementReceipts';
+import { SettlementProofModal } from '../common/SettlementProofModal';
 
 export const AdminSubmissionsManager: React.FC = () => {
   const [rawSalesDocs, setRawSalesDocs] = useState<Array<{ id: string; raw: Record<string, unknown> }>>([]);
@@ -42,7 +47,7 @@ export const AdminSubmissionsManager: React.FC = () => {
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
 
   // Filters
-  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'paid' | 'correction_requested'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'payment_sent' | 'paid' | 'correction_requested'>('all');
   const [selectedShop, setSelectedShop] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [dateFilter, setDateFilter] = useState<'all' | 'today' | 'week' | 'month'>('all');
@@ -51,6 +56,12 @@ export const AdminSubmissionsManager: React.FC = () => {
   const [correctionTarget, setCorrectionTarget] = useState<SaleSubmission | null>(null);
   const [correctionReason, setCorrectionReason] = useState('');
   const [isUpdating, setIsUpdating] = useState(false);
+
+  // Settle & Dispatch Proof Modal
+  const [activeSettlementTarget, setActiveSettlementTarget] = useState<{
+    sale: SaleSubmission;
+    expectedSettlement: number;
+  } | null>(null);
 
   // Listen to ALL Sales without orderBy('systemDate') so legacy docs with numeric timestamp appear
   useEffect(() => {
@@ -98,13 +109,23 @@ export const AdminSubmissionsManager: React.FC = () => {
     return list;
   }, [rawSalesDocs, shops]);
 
+  // Auto-delete completed files (and receipt images) once 1 full year has passed
+  useEffect(() => {
+    if (submissions.length === 0) return;
+    cleanupExpiredCompletedSales(submissions);
+  }, [submissions]);
+
   // Filter submissions
   const filteredSubmissions = useMemo(() => {
     const now = new Date();
     const todayStr = now.toISOString().split('T')[0];
 
     return submissions.filter(s => {
-      if (statusFilter !== 'all' && s.status !== statusFilter) return false;
+      if (statusFilter === 'payment_sent') {
+        if (s.workflowStage !== 'payment_sent') return false;
+      } else if (statusFilter !== 'all' && s.status !== statusFilter) {
+        return false;
+      }
       if (selectedShop !== 'all' && s.shopName?.toLowerCase() !== selectedShop.toLowerCase()) return false;
 
       // Date filtering
@@ -126,22 +147,6 @@ export const AdminSubmissionsManager: React.FC = () => {
       return true;
     });
   }, [submissions, statusFilter, selectedShop, dateFilter, searchQuery]);
-
-  // Mark Submission as Paid / Settled
-  const handleMarkSettled = async (sale: SaleSubmission) => {
-    try {
-      const now = new Date().toISOString();
-      await updateDoc(doc(db, 'sales', sale.id), {
-        status: 'Completed',
-        paymentStatus: 'Paid',
-        settledAt: now,
-        settledBy: 'Head Office Admin',
-      });
-      playSound('success');
-    } catch (err) {
-      alert('Error updating status: ' + String(err));
-    }
-  };
 
   // Recalculate a pending sale under the uniform 4% rule
   const handleAdminRecalc4Pct = async (sale: SaleSubmission) => {
@@ -185,16 +190,11 @@ export const AdminSubmissionsManager: React.FC = () => {
     }
   };
 
-  // Reset Paid submission back to Pending
+  // Reset Paid/Sent submission back to Pending
   const handleResetToPending = async (sale: SaleSubmission) => {
-    if (!window.confirm('Reset this submission back to Pending Settlement?')) return;
+    if (!window.confirm('Reset this submission back to Pending Settlement? (Attached receipt/reference will also be cleared)')) return;
     try {
-      await updateDoc(doc(db, 'sales', sale.id), {
-        status: 'New',
-        paymentStatus: 'Pending',
-        settledAt: null,
-        settledBy: null,
-      });
+      await resetSettlementAndReceipt(sale.id);
       playSound('beep');
     } catch (err) {
       alert('Error resetting status: ' + String(err));
@@ -305,8 +305,8 @@ export const AdminSubmissionsManager: React.FC = () => {
       <div className="glass-panel p-5 rounded-3xl space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           {/* Status Buttons */}
-          <div className="flex gap-1.5">
-            {(['pending', 'paid', 'correction_requested', 'all'] as const).map(st => (
+          <div className="flex flex-wrap gap-1.5">
+            {(['pending', 'payment_sent', 'paid', 'correction_requested', 'all'] as const).map(st => (
               <button
                 key={st}
                 type="button"
@@ -317,7 +317,15 @@ export const AdminSubmissionsManager: React.FC = () => {
                     : 'bg-white/80 text-slate-600 hover:bg-white border border-slate-200'
                 }`}
               >
-                {st === 'pending' ? '⏳ Pending' : st === 'paid' ? '✅ Paid' : st === 'correction_requested' ? '⚠️ Correction' : 'All Files'}
+                {st === 'pending'
+                  ? 'Pending'
+                  : st === 'payment_sent'
+                  ? 'Sent (Awaiting Branch)'
+                  : st === 'paid'
+                  ? 'Paid / Completed'
+                  : st === 'correction_requested'
+                  ? 'Correction'
+                  : 'All Files'}
               </button>
             ))}
           </div>
@@ -413,7 +421,12 @@ export const AdminSubmissionsManager: React.FC = () => {
               const hasMismatch = !isCash && sale.status === 'pending' && Math.abs(effectiveSettlement - expectedFin.settlement) > 1;
 
               return (
-              <div key={sale.id} className="p-3 flex items-center justify-between hover:bg-slate-50 transition">
+              <div
+                key={sale.id}
+                onClick={() => setActiveSettlementTarget({ sale, expectedSettlement: effectiveSettlement })}
+                className="p-3 flex items-center justify-between hover:bg-slate-50 transition cursor-pointer"
+                title="Click to open settlement slip / details"
+              >
                 <div className="w-36 space-y-0.5">
                   <div className="font-bold text-slate-900 truncate" title={sale.shopName}>
                     {sale.shopName}
@@ -438,10 +451,20 @@ export const AdminSubmissionsManager: React.FC = () => {
                         Shop Own ({ownRate}% HQ)
                       </span>
                     )}
+                    {sale.hasReceiptPhoto && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-100 text-purple-800">
+                        Slip {sale.receiptSizeKb ? `${sale.receiptSizeKb}KB` : 'Attached'}
+                      </span>
+                    )}
                   </div>
                   <div className="text-slate-500 font-mono text-[11px]">
                     NIC: {sale.customerNic || '-'} &bull; Tel: {sale.customerPhone || '-'}
                   </div>
+                  {sale.settlementReference && (
+                    <div className="text-[10px] text-blue-700 font-medium truncate max-w-md">
+                      Ref: {sale.settlementReference}
+                    </div>
+                  )}
                   {sale.correctionReason && (
                     <div className="p-1.5 bg-rose-50 border border-rose-200 rounded-md text-rose-700 font-semibold text-[11px] mt-1">
                       HQ Note: {sale.correctionReason}
@@ -463,7 +486,7 @@ export const AdminSubmissionsManager: React.FC = () => {
                   ) : (
                     <div className="text-[11px] font-semibold text-emerald-700">
                       {isHO ? `Profit (${hoRate}%): ` : 'Settlement: '}
-                      {formatLKR(effectiveSettlement)}
+                      {formatLKR(sale.settledAmount ?? effectiveSettlement)}
                       {(sale.downPayment > 0 || docCharge > 0) && (
                         <span className="text-[10px] text-slate-500 font-normal">
                           {' '}&bull; DP+Doc: {formatLKR((sale.downPayment || 0) + docCharge)}
@@ -473,19 +496,32 @@ export const AdminSubmissionsManager: React.FC = () => {
                   )}
                 </div>
 
-                <div className="w-32 text-center">
+                <div className="w-32 text-center space-y-0.5">
                   <span className={`inline-block px-2.5 py-1 rounded-full text-[10px] font-bold ${
-                    sale.status === 'paid'
+                    sale.workflowStage === 'payment_sent'
+                      ? 'bg-blue-100 text-blue-800 border border-blue-200'
+                      : sale.status === 'paid'
                       ? 'bg-emerald-100 text-emerald-800'
                       : sale.status === 'correction_requested'
                       ? 'bg-rose-100 text-rose-800 border border-rose-300'
                       : 'bg-amber-100 text-amber-800'
                   }`}>
-                    {sale.status === 'correction_requested' ? 'CORRECTION REQ' : sale.status.toUpperCase()}
+                    {sale.workflowStage === 'payment_sent'
+                      ? 'SENT • WAIT BRANCH'
+                      : sale.status === 'paid'
+                      ? 'COMPLETED'
+                      : sale.status === 'correction_requested'
+                      ? 'CORRECTION REQ'
+                      : 'PENDING'}
                   </span>
+                  {sale.autoDeleteAt && (
+                    <div className="text-[9px] text-slate-400">
+                      Exp: {new Date(sale.autoDeleteAt).toLocaleDateString('en-GB')}
+                    </div>
+                  )}
                 </div>
 
-                <div className="w-40 flex items-center justify-end gap-1.5">
+                <div className="w-40 flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
                   {sale.status === 'pending' && (
                     <>
                       {hasMismatch && (
@@ -500,9 +536,9 @@ export const AdminSubmissionsManager: React.FC = () => {
                       )}
                       <button
                         type="button"
-                        onClick={() => handleMarkSettled(sale)}
+                        onClick={() => setActiveSettlementTarget({ sale, expectedSettlement: effectiveSettlement })}
                         className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-[11px] font-bold transition shadow-xs"
-                        title="Mark Paid / Settle Submission"
+                        title="Open settlement slip & dispatch to branch"
                       >
                         Settle
                       </button>
@@ -522,15 +558,25 @@ export const AdminSubmissionsManager: React.FC = () => {
                   )}
 
                   {sale.status === 'paid' && (
-                    <button
-                      type="button"
-                      onClick={() => handleResetToPending(sale)}
-                      className="flex items-center gap-1 px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-md text-[10px] font-semibold transition"
-                      title="Reset back to Pending"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      <span>Reset</span>
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setActiveSettlementTarget({ sale, expectedSettlement: effectiveSettlement })}
+                        className="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-md text-[10px] font-bold transition"
+                        title="View / edit uploaded bank slip & reference"
+                      >
+                        {sale.hasReceiptPhoto || sale.settlementReference ? 'Slip' : 'Add Slip'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleResetToPending(sale)}
+                        className="flex items-center gap-1 px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-md text-[10px] font-semibold transition"
+                        title="Reset back to Pending"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Reset</span>
+                      </button>
+                    </>
                   )}
 
                   <button
@@ -596,6 +642,14 @@ export const AdminSubmissionsManager: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Settlement Slip & Dispatch Modal */}
+      <SettlementProofModal
+        sale={activeSettlementTarget?.sale || null}
+        mode="admin"
+        expectedSettlement={activeSettlementTarget?.expectedSettlement || 0}
+        onClose={() => setActiveSettlementTarget(null)}
+      />
     </div>
   );
 };
