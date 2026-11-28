@@ -48,6 +48,9 @@ export const PrintableInvoice: React.FC<PrintableInvoiceProps> = ({ sale, branch
             Tax Invoice
           </div>
           <div className="font-mono font-bold text-red-600 text-base">{sale.invoiceNumber}</div>
+          {sale.spNumber && sale.spNumber !== sale.invoiceNumber && (
+            <div className="text-xs font-mono font-semibold text-slate-800">SP No: {sale.spNumber}</div>
+          )}
           <div className="text-xs text-slate-600">Date: {sale.date} {sale.timestamp ? `(${sale.timestamp})` : ''}</div>
           <div className="text-xs text-slate-600">
             Plan: <span className="font-semibold text-slate-900">{sale.saleType || sale.paymentMethod}</span>
@@ -96,48 +99,54 @@ export const PrintableInvoice: React.FC<PrintableInvoiceProps> = ({ sale, branch
 
       {/* Totals Section */}
       <div className="flex justify-end my-3">
-        <div className="w-64 space-y-1 text-xs">
+        <div className="w-72 space-y-1 text-xs">
           <div className="flex justify-between py-1 border-b border-slate-100 text-slate-600">
-            <span>Subtotal (MRP):</span>
+            <span>Phone Price (MRP):</span>
             <span className="font-semibold text-slate-900">{formatLKR(sale.totalMrp)}</span>
           </div>
-          {sale.docFee && sale.docFee > 0 ? (
-            <div className="flex justify-between py-1 border-b border-slate-100 text-slate-700">
-              <span>Document Fee ({sale.saleType || 'Loan'}):</span>
-              <span className="font-semibold">{formatLKR(sale.docFee)}</span>
-            </div>
-          ) : null}
-          {sale.downPayment && sale.downPayment > 0 ? (
-            <div className="flex justify-between py-1 border-b border-slate-100 text-blue-700 font-medium">
-              <span>Down Payment:</span>
-              <span>{formatLKR(sale.downPayment)}</span>
-            </div>
-          ) : null}
-          {sale.tenureMonths && sale.monthlyRental && sale.monthlyRental > 0 ? (
-            <div className="flex justify-between py-1 border-b border-slate-100 text-slate-700">
-              <span>Installment ({sale.tenureMonths}M):</span>
-              <span className="font-semibold">{formatLKR(sale.monthlyRental)}/mo</span>
-            </div>
-          ) : null}
-          {sale.totalDiscount > 0 && (
-            <div className="flex justify-between py-1 border-b border-slate-100 text-green-700 font-medium">
-              <span>Discount:</span>
-              <span>- {formatLKR(sale.totalDiscount)}</span>
-            </div>
-          )}
-          <div className="flex justify-between py-1.5 border-b-2 border-slate-900 text-base font-bold text-slate-900">
-            <span>Net Total:</span>
-            <span className="text-red-600">{formatLKR(sale.netTotal)}</span>
-          </div>
-          <div className="flex justify-between py-1 text-slate-700">
-            <span>Amount Received:</span>
-            <span className="font-semibold">{formatLKR(sale.cashPaid)}</span>
-          </div>
-          {sale.changeAmount > 0 && (
-            <div className="flex justify-between py-1 text-slate-600">
-              <span>Balance Returned:</span>
-              <span className="font-semibold">{formatLKR(sale.changeAmount)}</span>
-            </div>
+          {(sale.downPayment && sale.downPayment > 0) || (sale.docFee && sale.docFee > 0) || sale.tenureMonths ? (
+            <>
+              <div className="flex justify-between py-1 border-b border-slate-100 text-blue-700 font-medium">
+                <span>Down Payment:</span>
+                <span>{formatLKR(sale.downPayment || 0)}</span>
+              </div>
+              {sale.docFee && sale.docFee > 0 ? (
+                <div className="flex justify-between py-1 border-b border-slate-100 text-amber-700 font-medium">
+                  <span>Document Fees ({sale.saleType || 'Loan'}):</span>
+                  <span>{formatLKR(sale.docFee)}</span>
+                </div>
+              ) : null}
+              <div className="flex justify-between py-1 border-b border-slate-100 text-slate-600">
+                <span>Financed Balance:</span>
+                <span className="font-semibold text-slate-900">
+                  {formatLKR(Math.max(0, sale.totalMrp - (sale.downPayment || 0)))}
+                </span>
+              </div>
+              {sale.tenureMonths && sale.monthlyRental && sale.monthlyRental > 0 ? (
+                <div className="flex justify-between py-1 border-b border-slate-100 text-slate-700">
+                  <span>Installment ({sale.tenureMonths}M):</span>
+                  <span className="font-semibold">{formatLKR(sale.monthlyRental)}/mo</span>
+                </div>
+              ) : null}
+              <div className="flex justify-between py-1.5 border-b-2 border-slate-900 text-base font-bold text-slate-900">
+                <span>Amount Received:</span>
+                <span className="text-emerald-700">{formatLKR(sale.cashPaid)}</span>
+              </div>
+              <div className="text-[10px] text-right text-slate-500">
+                (Down Payment + Document Fees)
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="flex justify-between py-1.5 border-b-2 border-slate-900 text-base font-bold text-slate-900">
+                <span>Net Total:</span>
+                <span className="text-red-600">{formatLKR(sale.netTotal)}</span>
+              </div>
+              <div className="flex justify-between py-1 text-slate-700">
+                <span>Amount Received:</span>
+                <span className="font-semibold">{formatLKR(sale.cashPaid)}</span>
+              </div>
+            </>
           )}
         </div>
       </div>

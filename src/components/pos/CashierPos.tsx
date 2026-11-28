@@ -94,6 +94,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
 
   // Form State
   const [invoiceNo, setInvoiceNo] = useState('');
+  const [spNumber, setSpNumber] = useState('');
   const [saleType, setSaleType] = useState<SaleModeOption>('Cash Sale');
   const [hasTenure, setHasTenure] = useState(false);
   const [tenureMonths, setTenureMonths] = useState<number>(12);
@@ -104,11 +105,11 @@ export const CashierPos: React.FC<CashierPosProps> = ({
   const [customerNic, setCustomerNic] = useState('');
   const [staffName, setStaffName] = useState(cashierName);
   const [mrp, setMrp] = useState<number>(0);
-  const [discount, setDiscount] = useState<number>(0);
   const [downPayment, setDownPayment] = useState<number>(0);
   const [docFee, setDocFee] = useState<number>(0);
   const [paymentMethod, setPaymentMethod] = useState<string>('Cash');
   const [cashReceived, setCashReceived] = useState<number>(0);
+  const [isCashReceivedManual, setIsCashReceivedManual] = useState(false);
   const [remarks, setRemarks] = useState('');
 
   // Modals
@@ -212,7 +213,6 @@ export const CashierPos: React.FC<CashierPosProps> = ({
       setImeiInput(item.imei);
       setPhoneModelInput(displayLabel);
       setMrp(item.mrp || 0);
-      setDiscount(0);
       setCompanySupplied(false);
       setImeiNotice(null);
       setIsStockDropdownOpen(false);
@@ -296,9 +296,14 @@ export const CashierPos: React.FC<CashierPosProps> = ({
     else setPaymentMethod(mode);
   };
 
-  // Calculations
-  const netPayable = Math.max(mrp - discount, 0);
-  const balanceToReturn = Math.max(cashReceived - netPayable, 0);
+  // Calculations:
+  // For finance/installment modes (or when DP/Doc Fee entered), customer pays Down Payment + Document Fees.
+  // For direct Cash Sale with 0 DP and 0 Doc Fee, customer pays Selling Price (MRP).
+  const isFinanceOrInstallment = saleType !== 'Cash Sale' || hasTenure || downPayment > 0 || docFee > 0;
+  const autoAmountReceived = isFinanceOrInstallment ? (downPayment + docFee) : mrp;
+  const effectiveAmountReceived = isCashReceivedManual ? cashReceived : autoAmountReceived;
+  const financedBalance = Math.max(0, mrp - downPayment);
+  const netPayable = mrp;
 
   // Submit Sale & Print Bill
   const handleCompleteSale = async (e: React.FormEvent) => {
@@ -316,7 +321,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
       return;
     }
     if (!customerName.trim() || !customerPhone.trim()) {
-      alert('Please enter Customer Name and Contact Number.');
+      alert('Please enter Customer Name and Mobile Number.');
       return;
     }
 
@@ -331,11 +336,12 @@ export const CashierPos: React.FC<CashierPosProps> = ({
 
       const canonicalImei = activeItem ? activeItem.imei : cleanImei;
       const itemBuyPrice = activeItem?.buyPrice || 0;
+      const cleanSp = spNumber.trim();
 
       const newSalePayload = cleanForFirestore({
         invoiceNumber: invoiceNo,
         invoiceNo: invoiceNo,
-        spNumber: invoiceNo,
+        spNumber: cleanSp || invoiceNo,
         saleType: saleType,
         source: 'Cashier POS',
         customerName: customerName.trim(),
@@ -351,9 +357,9 @@ export const CashierPos: React.FC<CashierPosProps> = ({
         companySupplied: isExternalOrCompany,
         isNonInventory: !activeItem,
         mrp: mrp,
-        sellingPrice: netPayable,
+        sellingPrice: mrp,
         buyPrice: itemBuyPrice,
-        discount: discount,
+        discount: 0,
         items: [
           {
             imei: canonicalImei,
@@ -364,24 +370,24 @@ export const CashierPos: React.FC<CashierPosProps> = ({
             warranty,
             mrp: mrp,
             buyPrice: itemBuyPrice,
-            discount: discount,
-            finalPrice: netPayable,
+            discount: 0,
+            finalPrice: mrp,
             inventoryDocId: activeItem?.id || '',
           },
         ],
         paymentMethod: paymentMethod,
         totalMrp: mrp,
-        totalDiscount: discount,
-        netTotal: netPayable,
-        netProfit: activeItem ? netPayable - itemBuyPrice : 0,
-        downPayment: hasTenure ? downPayment || 0 : 0,
-        docFee: hasTenure ? docFee || 0 : 0,
+        totalDiscount: 0,
+        netTotal: mrp,
+        netProfit: activeItem ? mrp - itemBuyPrice : 0,
+        downPayment: downPayment || 0,
+        docFee: docFee || 0,
         tenureMonths: hasTenure ? tenureMonths : null,
         monthlyRental: hasTenure && monthlyRental > 0 ? monthlyRental : null,
-        cashPaid: cashReceived || netPayable,
-        amountReceived: cashReceived || netPayable,
-        changeAmount: balanceToReturn,
-        changeGiven: balanceToReturn,
+        cashPaid: effectiveAmountReceived,
+        amountReceived: effectiveAmountReceived,
+        changeAmount: 0,
+        changeGiven: 0,
         cashierName: staffName,
         staffName: staffName,
         branch: branchName,
@@ -416,17 +422,18 @@ export const CashierPos: React.FC<CashierPosProps> = ({
       setActiveItem(null);
       setImeiInput('');
       setPhoneModelInput('');
+      setSpNumber('');
       setCompanySupplied(false);
       setImeiNotice(null);
       setCustomerName('');
       setCustomerPhone('');
       setCustomerNic('');
       setMrp(0);
-      setDiscount(0);
       setDownPayment(0);
       setDocFee(saleType === 'Fintrex Loan' ? 2600 : 0);
       setMonthlyRental(0);
       setCashReceived(0);
+      setIsCashReceivedManual(false);
       setRemarks('');
       setInvoiceNo(generateInvoiceNo());
       setTimeout(() => setSuccessBanner(null), 5000);
@@ -712,8 +719,30 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                 </div>
               </div>
 
-              {/* Row 2: Customer Details */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {/* Row 2: SP Number -> Customer NIC -> Customer Name -> Customer Mobile Number */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+                <div>
+                  <label className="text-xs font-semibold text-slate-600 block mb-1">SP Number</label>
+                  <input
+                    type="text"
+                    value={spNumber}
+                    onChange={(e) => setSpNumber(e.target.value)}
+                    placeholder="e.g. SP202611-113516"
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-mono focus:outline-none focus:ring-2 focus:ring-red-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-slate-600 block mb-1">Customer NIC</label>
+                  <input
+                    type="text"
+                    value={customerNic}
+                    onChange={(e) => setCustomerNic(e.target.value)}
+                    placeholder="e.g. 199512345678"
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-mono focus:outline-none focus:ring-2 focus:ring-red-500"
+                  />
+                </div>
+
                 <div>
                   <label className="text-xs font-semibold text-slate-600 block mb-1">Customer Full Name *</label>
                   <input
@@ -727,7 +756,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                 </div>
 
                 <div>
-                  <label className="text-xs font-semibold text-slate-600 block mb-1">Customer Phone *</label>
+                  <label className="text-xs font-semibold text-slate-600 block mb-1">Customer Mobile Number *</label>
                   <input
                     type="tel"
                     required
@@ -735,17 +764,6 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                     onChange={(e) => setCustomerPhone(e.target.value)}
                     placeholder="e.g. 0771234567"
                     className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs font-semibold text-slate-600 block mb-1">Customer NIC</label>
-                  <input
-                    type="text"
-                    value={customerNic}
-                    onChange={(e) => setCustomerNic(e.target.value)}
-                    placeholder="e.g. 199512345678"
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-mono focus:outline-none focus:ring-2 focus:ring-red-500"
                   />
                 </div>
               </div>
@@ -816,15 +834,15 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                       onChange={(e) => setHasTenure(e.target.checked)}
                       className="rounded border-slate-400 text-red-600 focus:ring-red-500"
                     />
-                    <span>Enable Installment Tenure (3–24 Months) & Finance Details</span>
+                    <span>Enable Installment Tenure (3–24 Months)</span>
                   </label>
                   <span className="text-[11px] font-semibold text-slate-500">
-                    {saleType} {hasTenure ? `• ${tenureMonths} Months` : ''}
+                    {saleType} {hasTenure ? `• ${tenureMonths} Months • Financed: ${formatLKR(financedBalance)}` : ''}
                   </span>
                 </div>
 
                 {hasTenure && (
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3 pt-1">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                     <div>
                       <label className="text-xs font-semibold text-slate-600 block mb-1">Tenure (Months) *</label>
                       <select
@@ -841,35 +859,13 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                     </div>
 
                     <div>
-                      <label className="text-xs font-semibold text-slate-600 block mb-1">Down Payment (LKR)</label>
-                      <input
-                        type="number"
-                        value={downPayment || ''}
-                        onChange={(e) => setDownPayment(parseFloat(e.target.value) || 0)}
-                        placeholder="0.00"
-                        className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-red-500"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-xs font-semibold text-slate-600 block mb-1">Doc / Service Fee</label>
-                      <input
-                        type="number"
-                        value={docFee || ''}
-                        onChange={(e) => setDocFee(parseFloat(e.target.value) || 0)}
-                        placeholder="0.00"
-                        className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-red-500"
-                      />
-                    </div>
-
-                    <div>
                       <label className="text-xs font-semibold text-slate-600 block mb-1">Monthly Rental (LKR)</label>
                       <input
                         type="number"
                         step="0.01"
                         value={monthlyRental || ''}
                         onChange={(e) => setMonthlyRental(parseFloat(e.target.value) || 0)}
-                        placeholder="Optional"
+                        placeholder="Optional monthly installment"
                         className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
                       />
                     </div>
@@ -877,7 +873,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                 )}
               </div>
 
-              {/* Pricing Details */}
+              {/* Pricing Details: Selling Price (MRP) | Down Payment | Document Fees | Amount Received (DP + Doc Fee) */}
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3 pt-1">
                 <div>
                   <label className="text-xs font-semibold text-slate-600 block mb-1">Selling Price (MRP) *</label>
@@ -892,31 +888,54 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                 </div>
 
                 <div>
-                  <label className="text-xs font-semibold text-slate-600 block mb-1">Discount (LKR)</label>
+                  <label className="text-xs font-semibold text-slate-600 block mb-1">Down Payment (LKR)</label>
                   <input
                     type="number"
-                    value={discount || ''}
-                    onChange={(e) => setDiscount(parseFloat(e.target.value) || 0)}
+                    value={downPayment || ''}
+                    onChange={(e) => setDownPayment(parseFloat(e.target.value) || 0)}
                     placeholder="0.00"
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm text-green-700 font-semibold focus:outline-none focus:ring-2 focus:ring-red-500"
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-semibold text-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
 
                 <div>
-                  <label className="text-xs font-semibold text-slate-600 block mb-1">Amount Received</label>
+                  <label className="text-xs font-semibold text-slate-600 block mb-1">Document Fees (LKR)</label>
                   <input
                     type="number"
-                    value={cashReceived || ''}
-                    onChange={(e) => setCashReceived(parseFloat(e.target.value) || 0)}
-                    placeholder={netPayable ? String(netPayable) : '0.00'}
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-red-500"
+                    value={docFee || ''}
+                    onChange={(e) => setDocFee(parseFloat(e.target.value) || 0)}
+                    placeholder="e.g. 2600"
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-semibold text-amber-700 focus:outline-none focus:ring-2 focus:ring-amber-500"
                   />
                 </div>
 
                 <div>
-                  <label className="text-xs font-semibold text-slate-600 block mb-1">Balance to Return</label>
-                  <div className="px-3 py-2 bg-slate-100 border border-slate-200 rounded-xl text-sm font-bold text-slate-800">
-                    {formatLKR(balanceToReturn)}
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-semibold text-slate-600">Amount Received *</label>
+                    {isCashReceivedManual && (
+                      <button
+                        type="button"
+                        onClick={() => setIsCashReceivedManual(false)}
+                        className="text-[10px] font-bold text-blue-600 hover:underline"
+                      >
+                        Auto
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="number"
+                    value={effectiveAmountReceived || ''}
+                    onChange={(e) => {
+                      setIsCashReceivedManual(true);
+                      setCashReceived(parseFloat(e.target.value) || 0);
+                    }}
+                    placeholder="0.00"
+                    className="w-full px-3 py-2 bg-emerald-50/70 border border-emerald-300 rounded-xl text-sm font-bold text-emerald-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                  <div className="text-[10px] text-slate-500 mt-0.5">
+                    {isFinanceOrInstallment
+                      ? `DP + Doc Fee = ${formatLKR(downPayment + docFee)}`
+                      : `Cash MRP = ${formatLKR(mrp)}`}
                   </div>
                 </div>
               </div>
@@ -947,7 +966,9 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                   ) : (
                     <>
                       <CheckCircle2 className="w-5 h-5" />
-                      <span>Complete Sale & Print Tax Invoice ({formatLKR(netPayable)})</span>
+                      <span>
+                        Complete Sale & Print Tax Invoice (Received: {formatLKR(effectiveAmountReceived)} • MRP: {formatLKR(netPayable)})
+                      </span>
                     </>
                   )}
                 </button>
