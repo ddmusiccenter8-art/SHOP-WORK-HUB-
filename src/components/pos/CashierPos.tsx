@@ -984,24 +984,21 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                 </div>
               </div>
 
-              {/* Row 3: Sale Mode / Finance Company (+ Add button), Staff & Payment Method */}
+              {/* Row 3: Sale Mode / Finance Company (with + Add Company inside dropdown), Staff & Payment Method */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-semibold text-slate-600">Sale Mode / Finance Company *</label>
-                    <button
-                      type="button"
-                      onClick={() => setIsAddCompanyOpen(true)}
-                      className="text-[11px] font-bold text-red-600 hover:text-red-800 flex items-center gap-0.5"
-                      title="Add or manage custom finance companies"
-                    >
-                      <Plus className="w-3 h-3" />
-                      <span>Add Company</span>
-                    </button>
-                  </div>
+                  <label className="text-xs font-semibold text-slate-600 block mb-1">
+                    Sale Mode / Finance Company *
+                  </label>
                   <select
                     value={saleType}
-                    onChange={(e) => handleSaleModeChange(e.target.value)}
+                    onChange={(e) => {
+                      if (e.target.value === '__ADD_COMPANY__') {
+                        setIsAddCompanyOpen(true);
+                        return;
+                      }
+                      handleSaleModeChange(e.target.value);
+                    }}
                     className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-red-500"
                   >
                     {allSaleModes.map((mode) => (
@@ -1009,6 +1006,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                         {mode.name === 'Cash Sale' ? 'Cash Sale (Direct Retail)' : mode.name}
                       </option>
                     ))}
+                    <option value="__ADD_COMPANY__">+ Add New Finance Company...</option>
                   </select>
                 </div>
 
@@ -1032,7 +1030,13 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                   <label className="text-xs font-semibold text-slate-600 block mb-1">Payment Method</label>
                   <select
                     value={paymentMethod}
-                    onChange={(e) => setPaymentMethod(e.target.value)}
+                    onChange={(e) => {
+                      if (e.target.value === '__ADD_COMPANY__') {
+                        setIsAddCompanyOpen(true);
+                        return;
+                      }
+                      setPaymentMethod(e.target.value);
+                    }}
                     className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
                   >
                     <option value="Cash">Cash</option>
@@ -1045,6 +1049,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                           {m.name}
                         </option>
                       ))}
+                    <option value="__ADD_COMPANY__">+ Add New Company...</option>
                   </select>
                 </div>
               </div>

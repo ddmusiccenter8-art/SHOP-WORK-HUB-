@@ -283,12 +283,12 @@ export const InventoryManager: React.FC = () => {
     playSound('success');
   };
 
-  // KPI calculations
+  // KPI calculations (ignore corrupted >5M IMEI-in-MRP entries so Retail Value never overflows)
   const totalStockCount = inventoryList.filter(i => i.status === 'Available' || i.status === 'Allocated').length;
   const inHeadOfficeCount = inventoryList.filter(i => i.status === 'Available' && i.currentLocation === 'Head Office').length;
   const inBranchesCount = inventoryList.filter(i => i.status === 'Allocated').length;
   const totalStockValue = inventoryList
-    .filter(i => i.status === 'Available' || i.status === 'Allocated')
+    .filter(i => (i.status === 'Available' || i.status === 'Allocated') && i.mrp > 0 && i.mrp < 5000000)
     .reduce((acc, i) => acc + (i.mrp || 0), 0);
 
   // Batch delete inventory items safely in chunks of 400
@@ -340,43 +340,45 @@ export const InventoryManager: React.FC = () => {
     <div className="space-y-6">
       {/* KPI Overview */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="glass-panel p-4 rounded-2xl flex items-center gap-3">
-          <div className="w-12 h-12 bg-red-100 text-red-600 rounded-xl flex items-center justify-center font-bold">
+        <div className="glass-panel p-4 rounded-2xl flex items-center gap-3 overflow-hidden">
+          <div className="w-12 h-12 bg-red-100 text-red-600 rounded-xl flex items-center justify-center font-bold shrink-0">
             <Package className="w-6 h-6" />
           </div>
-          <div>
-            <div className="text-xs font-semibold text-slate-500 uppercase">Total Active Stock</div>
-            <div className="text-2xl font-bold text-slate-900">{totalStockCount} <span className="text-xs font-normal text-slate-500">Units</span></div>
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-semibold text-slate-500 uppercase truncate">Total Active Stock</div>
+            <div className="text-2xl font-bold text-slate-900 truncate">{totalStockCount} <span className="text-xs font-normal text-slate-500">Units</span></div>
           </div>
         </div>
 
-        <div className="glass-panel p-4 rounded-2xl flex items-center gap-3">
-          <div className="w-12 h-12 bg-blue-100 text-blue-600 rounded-xl flex items-center justify-center font-bold">
+        <div className="glass-panel p-4 rounded-2xl flex items-center gap-3 overflow-hidden">
+          <div className="w-12 h-12 bg-blue-100 text-blue-600 rounded-xl flex items-center justify-center font-bold shrink-0">
             <Building2 className="w-6 h-6" />
           </div>
-          <div>
-            <div className="text-xs font-semibold text-slate-500 uppercase">Head Office Shelf</div>
-            <div className="text-2xl font-bold text-blue-800">{inHeadOfficeCount} <span className="text-xs font-normal text-slate-500">Units</span></div>
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-semibold text-slate-500 uppercase truncate">Head Office Shelf</div>
+            <div className="text-2xl font-bold text-blue-800 truncate">{inHeadOfficeCount} <span className="text-xs font-normal text-slate-500">Units</span></div>
           </div>
         </div>
 
-        <div className="glass-panel p-4 rounded-2xl flex items-center gap-3">
-          <div className="w-12 h-12 bg-amber-100 text-amber-600 rounded-xl flex items-center justify-center font-bold">
+        <div className="glass-panel p-4 rounded-2xl flex items-center gap-3 overflow-hidden">
+          <div className="w-12 h-12 bg-amber-100 text-amber-600 rounded-xl flex items-center justify-center font-bold shrink-0">
             <Smartphone className="w-6 h-6" />
           </div>
-          <div>
-            <div className="text-xs font-semibold text-slate-500 uppercase">Allocated in Branches</div>
-            <div className="text-2xl font-bold text-amber-800">{inBranchesCount} <span className="text-xs font-normal text-slate-500">Units</span></div>
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-semibold text-slate-500 uppercase truncate">Allocated in Branches</div>
+            <div className="text-2xl font-bold text-amber-800 truncate">{inBranchesCount} <span className="text-xs font-normal text-slate-500">Units</span></div>
           </div>
         </div>
 
-        <div className="glass-panel p-4 rounded-2xl flex items-center gap-3">
-          <div className="w-12 h-12 bg-emerald-100 text-emerald-600 rounded-xl flex items-center justify-center font-bold">
+        <div className="glass-panel p-4 rounded-2xl flex items-center gap-3 overflow-hidden">
+          <div className="w-12 h-12 bg-emerald-100 text-emerald-600 rounded-xl flex items-center justify-center font-bold shrink-0">
             <Sparkles className="w-6 h-6" />
           </div>
-          <div>
-            <div className="text-xs font-semibold text-slate-500 uppercase">Total Retail Value</div>
-            <div className="text-xl font-bold text-emerald-700">{formatLKR(totalStockValue)}</div>
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-semibold text-slate-500 uppercase truncate">Total Retail Value</div>
+            <div className="text-lg font-bold text-emerald-700 truncate" title={formatLKR(totalStockValue)}>
+              {formatLKR(totalStockValue)}
+            </div>
           </div>
         </div>
       </div>

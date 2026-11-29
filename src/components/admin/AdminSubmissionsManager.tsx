@@ -17,7 +17,8 @@ import {
   onSnapshot, 
   updateDoc, 
   deleteDoc, 
-  doc 
+  doc,
+  writeBatch
 } from '../../services/firebase';
 import type { SaleSubmission, RegisteredShop, InventoryItem } from '../../types';
 import {
@@ -33,7 +34,8 @@ import {
   calculateBranchLoanFinancials,
   getSaleEffectiveSettlement,
   isHeadOfficeStockSale,
-  isCashSaleSubmission
+  isCashSaleSubmission,
+  isWithinCurrentMonthOrRecent
 } from '../../utils';
 import {
   cleanupExpiredCompletedSales,
@@ -62,6 +64,10 @@ export const AdminSubmissionsManager: React.FC = () => {
     sale: SaleSubmission;
     expectedSettlement: number;
   } | null>(null);
+
+  // Pre-Month Archive Cleanup Modal (protects current month & recent 3 days)
+  const [isArchiveCleanupOpen, setIsArchiveCleanupOpen] = useState(false);
+  const [isCleaningArchive, setIsCleaningArchive] = useState(false);
 
   // Listen to ALL Sales without orderBy('systemDate') so legacy docs with numeric timestamp appear
   useEffect(() => {
@@ -256,6 +262,42 @@ export const AdminSubmissionsManager: React.FC = () => {
   const correctionCount = submissions.filter(s => s.status === 'correction_requested').length;
   const totalMrpSubmitted = submissions.reduce((acc, s) => acc + (Number(s.mrp) || 0), 0);
 
+  const preMonthSubmissions = useMemo(
+    () =>
+      submissions.filter(
+        s => !isWithinCurrentMonthOrRecent(s.originalDate, s.timestampMs, s.systemDate, 3)
+      ),
+    [submissions]
+  );
+
+  const protectedMonthCount = submissions.length - preMonthSubmissions.length;
+
+  const handleCleanPreMonthSubmissions = async () => {
+    if (preMonthSubmissions.length === 0) {
+      setIsArchiveCleanupOpen(false);
+      return;
+    }
+    setIsCleaningArchive(true);
+    try {
+      const chunkSize = 200;
+      for (let i = 0; i < preMonthSubmissions.length; i += chunkSize) {
+        const chunk = preMonthSubmissions.slice(i, i + chunkSize);
+        const batch = writeBatch(db);
+        chunk.forEach(s => {
+          batch.delete(doc(db, 'sales', s.id));
+          batch.delete(doc(db, 'settlement_receipts', s.id));
+        });
+        await batch.commit();
+      }
+      playSound('success');
+      setIsArchiveCleanupOpen(false);
+    } catch (err) {
+      alert('Failed to clear pre-month files: ' + String(err));
+    } finally {
+      setIsCleaningArchive(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* KPI Cards */}
@@ -330,8 +372,19 @@ export const AdminSubmissionsManager: React.FC = () => {
             ))}
           </div>
 
-          {/* Shop Selector */}
-          <div className="flex items-center gap-2">
+          {/* Shop Selector + Clean Old History Button */}
+          <div className="flex flex-wrap items-center gap-2">
+            {preMonthSubmissions.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setIsArchiveCleanupOpen(true)}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold transition"
+                title="Delete pre-month legacy submissions while keeping current month & recent files intact"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Clear Pre-Month ({preMonthSubmissions.length})</span>
+              </button>
+            )}
             <Building2 className="w-4 h-4 text-slate-400" />
             <select
               value={selectedShop}
@@ -650,6 +703,53 @@ export const AdminSubmissionsManager: React.FC = () => {
         expectedSettlement={activeSettlementTarget?.expectedSettlement || 0}
         onClose={() => setActiveSettlementTarget(null)}
       />
+
+      {/* Pre-Month Archive Cleanup Modal */}
+      {isArchiveCleanupOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+          onClick={() => setIsArchiveCleanupOpen(false)}
+        >
+          <div
+            className="bg-white rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl border border-slate-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2 border-b border-slate-100 pb-3 text-rose-700 font-bold text-base">
+              <AlertTriangle className="w-5 h-5" />
+              <span>Clear Pre-Month Legacy Files</span>
+            </div>
+
+            <div className="space-y-2 text-xs">
+              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-900">
+                <div className="font-bold">Protected (Current Month &amp; Last 3 Days): {protectedMonthCount} files</div>
+                <div>These recent documents will NOT be deleted.</div>
+              </div>
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-900">
+                <div className="font-bold">Older Pre-Month Files to Remove: {preMonthSubmissions.length} files</div>
+                <div>Clears old prior-month records so Total Submissions Value resets cleanly to this month&apos;s figures.</div>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 text-xs">
+              <button
+                type="button"
+                onClick={() => setIsArchiveCleanupOpen(false)}
+                className="px-4 py-2 bg-slate-100 text-slate-700 rounded-xl font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isCleaningArchive}
+                onClick={handleCleanPreMonthSubmissions}
+                className="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-bold disabled:opacity-50"
+              >
+                {isCleaningArchive ? 'Clearing...' : `Delete ${preMonthSubmissions.length} Old Files`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

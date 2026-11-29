@@ -46,6 +46,38 @@ export const DEFAULT_SHOP_OWN_HO_CUT_PERCENT = 4;
 export const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 
 /**
+ * Returns true if a transaction belongs to the current calendar month OR the last `recentDays` days.
+ * Used to protect recent / current-month documents when resetting legacy pre-month totals.
+ */
+export function isWithinCurrentMonthOrRecent(
+  dateStr?: string,
+  timestampMs?: number,
+  isoDateTime?: string,
+  recentDays = 3
+): boolean {
+  const now = new Date();
+  const currentMonthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const recentCutoffMs = Date.now() - recentDays * 24 * 60 * 60 * 1000;
+
+  if (typeof timestampMs === 'number' && timestampMs > 0) {
+    if (timestampMs >= recentCutoffMs) return true;
+    const d = new Date(timestampMs);
+    const m = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    if (m === currentMonthPrefix) return true;
+  }
+
+  for (const s of [dateStr, isoDateTime]) {
+    if (!s) continue;
+    const str = String(s).trim();
+    if (str.startsWith(currentMonthPrefix)) return true;
+    const parsed = Date.parse(str);
+    if (!Number.isNaN(parsed) && parsed >= recentCutoffMs) return true;
+  }
+
+  return false;
+}
+
+/**
  * Extracts and validates a 15-digit numeric IMEI barcode (rejecting alphanumeric serial numbers and 12/13-digit EAN/UPC codes).
  */
 export function extractValidImei1(raw: string): string | null {
