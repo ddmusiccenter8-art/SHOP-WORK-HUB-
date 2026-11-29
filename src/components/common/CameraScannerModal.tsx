@@ -28,6 +28,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
   mode = 'imei1',
 }) => {
   const scannerRef = useRef<Html5Qrcode | null>(null);
+  const stopPromiseRef = useRef<Promise<void>>(Promise.resolve());
   const viewportWrapRef = useRef<HTMLDivElement | null>(null);
   const onScanSuccessRef = useRef(onScanSuccess);
   const onCloseRef = useRef(onClose);
@@ -35,13 +36,16 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
   const [strictImeiOnly, setStrictImeiOnly] = useState(mode === 'imei1');
   const strictImeiRef = useRef(strictImeiOnly);
 
-  const [cameraIds, setCameraIds] = useState<Array<{ id: string; label: string }>>([]);
-  const [selectedCameraIdx, setSelectedCameraIdx] = useState(0);
+  // Explicit Front ('user') vs Back ('environment') camera mode — defaults to Back ('environment')
+  const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
+  const [backLenses, setBackLenses] = useState<Array<{ id: string; label: string }>>([]);
+  const [backLensIdx, setBackLensIdx] = useState(0);
+
   const [torchOn, setTorchOn] = useState(false);
   const [hasTorch, setHasTorch] = useState(false);
   const [zoomLevel, setZoomLevel] = useState(1.5);
   const [zoomRange, setZoomRange] = useState<{ min: number; max: number } | null>(null);
-  const [statusText, setStatusText] = useState('Starting HD auto-focus camera...');
+  const [statusText, setStatusText] = useState('Starting camera...');
   const [ignoredHint, setIgnoredHint] = useState<string | null>(null);
   const [tapRingPos, setTapRingPos] = useState<{ x: number; y: number } | null>(null);
 
@@ -63,15 +67,54 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
     }
   }, [mode, isOpen]);
 
+  const stopActiveScanner = useCallback(async () => {
+    const prevStop = stopPromiseRef.current;
+    const cur = scannerRef.current;
+    scannerRef.current = null;
+
+    const doStop = (async () => {
+      await prevStop.catch(() => {});
+      if (cur) {
+        try {
+          await cur.stop();
+        } catch {
+          // Ignore if already stopped
+        }
+        try {
+          cur.clear();
+        } catch {
+          // Ignore clear errors
+        }
+      }
+      // Explicitly stop any leftover media tracks so iOS/Android releases the camera immediately
+      const videoEl = viewportWrapRef.current?.querySelector('video');
+      const stream = videoEl?.srcObject as MediaStream | null;
+      stream?.getTracks?.().forEach((t) => t.stop());
+    })();
+
+    stopPromiseRef.current = doStop;
+    await doStop;
+  }, []);
+
   const applyCameraConstraints = useCallback(async (constraints: Record<string, unknown>) => {
     const inst = scannerRef.current as unknown as {
       applyVideoConstraints?: (c: object) => Promise<void>;
     } | null;
-    if (!inst?.applyVideoConstraints) return;
-    try {
-      await inst.applyVideoConstraints(constraints);
-    } catch {
-      // Hardware capability optional on some devices
+    if (inst?.applyVideoConstraints) {
+      try {
+        await inst.applyVideoConstraints(constraints);
+      } catch {
+        // Optional
+      }
+    }
+    const videoEl = viewportWrapRef.current?.querySelector('video');
+    const track = (videoEl?.srcObject as MediaStream | null)?.getVideoTracks?.()[0];
+    if (track?.applyConstraints) {
+      try {
+        await track.applyConstraints(constraints as MediaTrackConstraints);
+      } catch {
+        // Optional
+      }
     }
   }, []);
 
@@ -82,49 +125,15 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
         setTapRingPos({ x: clientX - rect.left, y: clientY - rect.top });
         setTimeout(() => setTapRingPos(null), 700);
       }
-
-      const inst = scannerRef.current as unknown as {
-        applyVideoConstraints?: (c: object) => Promise<void>;
-      } | null;
-      if (inst?.applyVideoConstraints) {
-        try {
-          await inst.applyVideoConstraints({ advanced: [{ focusMode: 'single-shot' }] });
-        } catch {
-          // Fallback directly to continuous focus
-        }
-        try {
-          await inst.applyVideoConstraints({ advanced: [{ focusMode: 'continuous' }] });
-        } catch {
-          // Ignore if browser doesn't expose focusMode
-        }
-      }
-
-      // Also pulse HTML5 video track constraints directly for mobile Safari/Chrome
-      const videoEl = viewportWrapRef.current?.querySelector('video');
-      const track = (videoEl?.srcObject as MediaStream | null)?.getVideoTracks?.()[0];
-      if (track?.applyConstraints) {
-        try {
-          await track.applyConstraints({ advanced: [{ focusMode: 'single-shot' }] } as unknown as MediaTrackConstraints);
-        } catch {
-          // Optional
-        }
-        try {
-          await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] } as unknown as MediaTrackConstraints);
-        } catch {
-          // Optional
-        }
-      }
+      await applyCameraConstraints({ advanced: [{ focusMode: 'single-shot' }] });
+      await applyCameraConstraints({ advanced: [{ focusMode: 'continuous' }] });
     },
-    []
+    [applyCameraConstraints]
   );
 
   useEffect(() => {
     if (!isOpen) {
-      if (scannerRef.current) {
-        const cur = scannerRef.current;
-        scannerRef.current = null;
-        cur.stop().catch(() => {});
-      }
+      stopActiveScanner();
       return;
     }
 
@@ -136,22 +145,11 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
     setTorchOn(false);
     setHasTorch(false);
     setZoomRange(null);
-    setStatusText('Starting HD auto-focus camera...');
-
-    const scannerId = 'barcode-scanner-viewport';
-    const html5QrCode = new Html5Qrcode(scannerId, {
-      formatsToSupport: [
-        Html5QrcodeSupportedFormats.CODE_128,
-        Html5QrcodeSupportedFormats.CODE_39,
-        Html5QrcodeSupportedFormats.ITF,
-        Html5QrcodeSupportedFormats.EAN_13,
-        Html5QrcodeSupportedFormats.UPC_A,
-        Html5QrcodeSupportedFormats.QR_CODE,
-        Html5QrcodeSupportedFormats.DATA_MATRIX,
-      ],
-      verbose: false,
-    });
-    scannerRef.current = html5QrCode;
+    setStatusText(
+      facingMode === 'environment'
+        ? 'Starting Back Camera (Auto-Focus)...'
+        : 'Starting Front Camera (Auto-Focus)...'
+    );
 
     const completeWithCode = (code: string) => {
       if (cancelled) return;
@@ -160,13 +158,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
       if (refocusInterval !== null) window.clearInterval(refocusInterval);
       playSound('beep');
       onScanSuccessRef.current(code);
-      const cur = scannerRef.current;
-      scannerRef.current = null;
-      if (cur) {
-        cur.stop().catch(() => {}).finally(() => onCloseRef.current());
-      } else {
-        onCloseRef.current();
-      }
+      stopActiveScanner().finally(() => onCloseRef.current());
     };
 
     const handleRawDecoded = (decodedText: string) => {
@@ -175,7 +167,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
       if (strictImeiRef.current) {
         const validImei1 = extractValidImei1(raw, true);
         if (!validImei1) {
-          setIgnoredHint(`Ignoring non-IMEI "${raw.slice(0, 18)}" — align green box over 15-digit IMEI 1`);
+          setIgnoredHint(`Ignoring non-IMEI "${raw.slice(0, 18)}" — align box over 15-digit IMEI 1`);
           return;
         }
         completeWithCode(validImei1);
@@ -184,38 +176,25 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
       completeWithCode(raw);
     };
 
-    const startScanner = async () => {
-      let chosenCameraIdOrConstraint: string | MediaTrackConstraints = { facingMode: 'environment' };
+    const bootCamera = async () => {
+      // Wait for any previous camera session to finish releasing hardware BEFORE starting
+      await stopActiveScanner();
+      if (cancelled) return;
 
-      try {
-        const cams = await Html5Qrcode.getCameras();
-        if (cams && cams.length > 0 && !cancelled) {
-          const mapped = cams.map((c) => ({ id: c.id, label: c.label || 'Camera' }));
-          setCameraIds(mapped);
-
-          // Prefer main rear camera over ultra-wide or front cameras for crisp barcode macro focus
-          const preferredIdx = mapped.findIndex((c) => {
-            const lbl = c.label.toLowerCase();
-            return (
-              (lbl.includes('back') || lbl.includes('rear') || lbl.includes('environment')) &&
-              !lbl.includes('ultra') &&
-              !lbl.includes('wide 0.5') &&
-              !lbl.includes('macro')
-            );
-          });
-
-          const idxToUse =
-            selectedCameraIdx > 0 && selectedCameraIdx < mapped.length
-              ? selectedCameraIdx
-              : preferredIdx >= 0
-              ? preferredIdx
-              : mapped.length - 1;
-
-          chosenCameraIdOrConstraint = mapped[idxToUse]?.id || chosenCameraIdOrConstraint;
-        }
-      } catch {
-        // Fallback to facingMode: environment
-      }
+      const scannerId = 'barcode-scanner-viewport';
+      const html5QrCode = new Html5Qrcode(scannerId, {
+        formatsToSupport: [
+          Html5QrcodeSupportedFormats.CODE_128,
+          Html5QrcodeSupportedFormats.CODE_39,
+          Html5QrcodeSupportedFormats.ITF,
+          Html5QrcodeSupportedFormats.EAN_13,
+          Html5QrcodeSupportedFormats.UPC_A,
+          Html5QrcodeSupportedFormats.QR_CODE,
+          Html5QrcodeSupportedFormats.DATA_MATRIX,
+        ],
+        verbose: false,
+      });
+      scannerRef.current = html5QrCode;
 
       const config = {
         fps: 24,
@@ -223,138 +202,151 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
           width: Math.min(Math.round(viewW * 0.88), 380),
           height: Math.min(Math.max(76, Math.round(viewH * 0.24)), 120),
         }),
-        videoConstraints: {
-          width: { ideal: 1920 },
-          height: { ideal: 1080 },
-        },
         experimentalFeatures: {
           useBarCodeDetectorIfSupported: true,
         },
       };
 
+      const startWithFacing = async (targetFacing: 'environment' | 'user') => {
+        // If user cycled to a specific rear lens ID, try that specific ID first
+        if (targetFacing === 'environment' && backLensIdx > 0 && backLenses[backLensIdx]) {
+          await html5QrCode.start(backLenses[backLensIdx].id, config, handleRawDecoded, () => {});
+          return;
+        }
+        try {
+          await html5QrCode.start({ facingMode: { exact: targetFacing } }, config, handleRawDecoded, () => {});
+        } catch {
+          await html5QrCode.start({ facingMode: targetFacing }, config, handleRawDecoded, () => {});
+        }
+      };
+
       try {
-        await html5QrCode.start(chosenCameraIdOrConstraint, config, handleRawDecoded, () => {});
+        await startWithFacing(facingMode);
       } catch {
-        await html5QrCode.start(
-          { facingMode: 'environment' },
-          { fps: 20, qrbox: { width: 290, height: 90 } },
-          handleRawDecoded,
-          () => {}
-        );
+        // Fallback to opposite camera only if requested camera doesn't exist (e.g. laptop without rear cam)
+        const fallbackFacing: 'environment' | 'user' = facingMode === 'environment' ? 'user' : 'environment';
+        await startWithFacing(fallbackFacing);
+        if (!cancelled) setFacingMode(fallbackFacing);
+      }
+
+      if (cancelled) return;
+
+      // Enumerate available rear lenses AFTER permission is granted so labels are readable
+      try {
+        const cams = await Html5Qrcode.getCameras();
+        if (cams && cams.length > 0 && !cancelled) {
+          const rears = cams.filter((c) => {
+            const lbl = (c.label || '').toLowerCase();
+            return lbl.includes('back') || lbl.includes('rear') || lbl.includes('environment');
+          });
+          setBackLenses(rears.map((c) => ({ id: c.id, label: c.label || 'Rear Lens' })));
+        }
+      } catch {
+        // Optional enumeration
+      }
+
+      setStatusText(
+        `${facingMode === 'environment' ? 'Back Cam' : 'Front Cam'} Active — Fit IMEI 1 in center box (Tap to refocus)`
+      );
+
+      // Configure continuous autofocus, torch & comfortable 1.5x zoom on Back Cam
+      const videoEl = viewportWrapRef.current?.querySelector('video');
+      const track = (videoEl?.srcObject as MediaStream | null)?.getVideoTracks?.()[0];
+      if (track) {
+        try {
+          const caps = track.getCapabilities?.() as MediaTrackCapabilities & {
+            torch?: boolean;
+            zoom?: { min: number; max: number };
+            focusMode?: string[];
+          };
+          if (caps?.torch) setHasTorch(true);
+          if (caps?.zoom) {
+            setZoomRange({ min: caps.zoom.min, max: Math.min(caps.zoom.max, 4) });
+            const targetZoom = facingMode === 'environment' ? 1.5 : 1.0;
+            const initialZoom = Math.min(Math.max(targetZoom, caps.zoom.min), caps.zoom.max);
+            setZoomLevel(Number(initialZoom.toFixed(1)));
+            await track
+              .applyConstraints({
+                advanced: [
+                  ...(caps.focusMode?.includes('continuous') ? [{ focusMode: 'continuous' }] : []),
+                  { zoom: initialZoom },
+                ],
+              } as unknown as MediaTrackConstraints)
+              .catch(() => {});
+          } else if (caps?.focusMode?.includes('continuous')) {
+            await track
+              .applyConstraints({ advanced: [{ focusMode: 'continuous' }] } as unknown as MediaTrackConstraints)
+              .catch(() => {});
+          }
+        } catch {
+          // Optional
+        }
+      }
+
+      refocusInterval = window.setInterval(() => {
+        if (!cancelled) triggerManualRefocus();
+      }, 3000);
+
+      // Spatial top-most IMEI 1 detector loop
+      const DetectorCtor = (
+        window as unknown as {
+          BarcodeDetector?: new (opts: { formats: string[] }) => NativeBarcodeDetector;
+        }
+      ).BarcodeDetector;
+
+      if (DetectorCtor && videoEl) {
+        try {
+          const detector = new DetectorCtor({
+            formats: ['code_128', 'code_39', 'itf', 'ean_13', 'upc_a', 'qr_code', 'data_matrix'],
+          });
+          const detectTick = async () => {
+            if (cancelled) return;
+            if (videoEl.readyState >= 2 && videoEl.videoWidth > 0) {
+              try {
+                const found = await detector.detect(videoEl);
+                if (found && found.length > 0 && !cancelled) {
+                  const sorted = [...found].sort(
+                    (a, b) => (a.boundingBox?.y ?? 0) - (b.boundingBox?.y ?? 0)
+                  );
+                  if (strictImeiRef.current) {
+                    for (const b of sorted) {
+                      const valid = extractValidImei1(b.rawValue || '', true);
+                      if (valid) {
+                        completeWithCode(valid);
+                        return;
+                      }
+                    }
+                  } else if (sorted[0]?.rawValue) {
+                    completeWithCode(sorted[0].rawValue.trim());
+                    return;
+                  }
+                }
+              } catch {
+                // Ignore frame decode error
+              }
+            }
+            nativeDetectorTimer = window.setTimeout(detectTick, 140);
+          };
+          nativeDetectorTimer = window.setTimeout(detectTick, 250);
+        } catch {
+          // Use Html5Qrcode loop seamlessly
+        }
       }
     };
 
-    startScanner()
-      .then(async () => {
-        if (cancelled) return;
-        setStatusText(
-          strictImeiRef.current
-            ? 'Full view active — fit IMEI 1 barcode inside the center box (Tap video to autofocus)'
-            : 'Align barcode inside the center box (Tap video to autofocus)'
-        );
-
-        // Configure continuous autofocus, torch & comfortable 1.5x barcode zoom if hardware supports it
-        const videoEl = viewportWrapRef.current?.querySelector('video');
-        const track = (videoEl?.srcObject as MediaStream | null)?.getVideoTracks?.()[0];
-        if (track) {
-          try {
-            const caps = track.getCapabilities?.() as MediaTrackCapabilities & {
-              torch?: boolean;
-              zoom?: { min: number; max: number };
-              focusMode?: string[];
-            };
-            if (caps?.torch) setHasTorch(true);
-            if (caps?.zoom) {
-              setZoomRange({ min: caps.zoom.min, max: Math.min(caps.zoom.max, 4) });
-              const initialZoom = Math.min(Math.max(1.5, caps.zoom.min), caps.zoom.max);
-              setZoomLevel(Number(initialZoom.toFixed(1)));
-              await track
-                .applyConstraints({
-                  advanced: [
-                    ...(caps.focusMode?.includes('continuous') ? [{ focusMode: 'continuous' }] : []),
-                    { zoom: initialZoom },
-                  ],
-                } as unknown as MediaTrackConstraints)
-                .catch(() => {});
-            } else if (caps?.focusMode?.includes('continuous')) {
-              await track
-                .applyConstraints({ advanced: [{ focusMode: 'continuous' }] } as unknown as MediaTrackConstraints)
-                .catch(() => {});
-            }
-          } catch {
-            // Optional capabilities
-          }
-        }
-
-        // Periodic gentle AF nudge every 3s in case phone camera focus drifts
-        refocusInterval = window.setInterval(() => {
-          if (!cancelled) triggerManualRefocus();
-        }, 3000);
-
-        // Spatial top-most IMEI 1 loop using native BarcodeDetector when browser supports it
-        const DetectorCtor = (
-          window as unknown as {
-            BarcodeDetector?: new (opts: { formats: string[] }) => NativeBarcodeDetector;
-          }
-        ).BarcodeDetector;
-
-        if (DetectorCtor && videoEl) {
-          try {
-            const detector = new DetectorCtor({
-              formats: ['code_128', 'code_39', 'itf', 'ean_13', 'upc_a', 'qr_code', 'data_matrix'],
-            });
-            const detectTick = async () => {
-              if (cancelled) return;
-              if (videoEl.readyState >= 2 && videoEl.videoWidth > 0) {
-                try {
-                  const found = await detector.detect(videoEl);
-                  if (found && found.length > 0 && !cancelled) {
-                    // Sort top-to-bottom (smallest y first = top-most IMEI 1 on phone box labels!)
-                    const sorted = [...found].sort(
-                      (a, b) => (a.boundingBox?.y ?? 0) - (b.boundingBox?.y ?? 0)
-                    );
-                    if (strictImeiRef.current) {
-                      for (const b of sorted) {
-                        const valid = extractValidImei1(b.rawValue || '', true);
-                        if (valid) {
-                          completeWithCode(valid);
-                          return;
-                        }
-                      }
-                    } else if (sorted[0]?.rawValue) {
-                      completeWithCode(sorted[0].rawValue.trim());
-                      return;
-                    }
-                  }
-                } catch {
-                  // Ignore single-frame decode error
-                }
-              }
-              nativeDetectorTimer = window.setTimeout(detectTick, 140);
-            };
-            nativeDetectorTimer = window.setTimeout(detectTick, 250);
-          } catch {
-            // Rely on Html5Qrcode fallback seamlessly
-          }
-        }
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        console.error('Camera init error:', err);
-        setStatusText('Unable to access camera. Check HTTPS & browser camera permission.');
-      });
+    bootCamera().catch((err) => {
+      if (cancelled) return;
+      console.error('Camera init error:', err);
+      setStatusText('Unable to access camera. Check browser camera permissions.');
+    });
 
     return () => {
       cancelled = true;
       if (nativeDetectorTimer !== null) window.clearTimeout(nativeDetectorTimer);
       if (refocusInterval !== null) window.clearInterval(refocusInterval);
-      if (scannerRef.current) {
-        const cur = scannerRef.current;
-        scannerRef.current = null;
-        cur.stop().catch(() => {});
-      }
+      stopActiveScanner();
     };
-  }, [isOpen, selectedCameraIdx, triggerManualRefocus]);
+  }, [isOpen, facingMode, backLensIdx, backLenses.length, stopActiveScanner, triggerManualRefocus]);
 
   const toggleTorch = async () => {
     const nextTorch = !torchOn;
@@ -390,7 +382,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
           </button>
         </div>
 
-        {/* Full Live Camera Viewport (tap anywhere to trigger hardware autofocus) */}
+        {/* Full Live Camera Viewport */}
         <div
           ref={viewportWrapRef}
           onClick={(e) => triggerManualRefocus(e.clientX, e.clientY)}
@@ -398,7 +390,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
         >
           <div id="barcode-scanner-viewport" className="w-full h-full [&_video]:!w-full [&_video]:!h-full [&_video]:!object-cover" />
 
-          {/* Clean IMEI-1 Sized Reticle Box without darkening the full camera view */}
+          {/* Center IMEI 1 Box */}
           <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
             <div className="w-[86%] max-w-[350px] h-[72px] border-2 border-emerald-400 rounded-xl relative bg-emerald-400/5">
               <div className="absolute inset-x-2 h-0.5 bg-red-500 animate-pulse top-1/2 -translate-y-1/2 shadow-[0_0_10px_#ef4444]" />
@@ -408,7 +400,6 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
             </div>
           </div>
 
-          {/* Tap-to-focus visual ring */}
           {tapRingPos && (
             <div
               style={{ left: tapRingPos.x - 24, top: tapRingPos.y - 24 }}
@@ -430,6 +421,34 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
             <button
               type="button"
               onClick={() => {
+                setBackLensIdx(0);
+                setFacingMode((prev) => (prev === 'environment' ? 'user' : 'environment'));
+              }}
+              className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                facingMode === 'environment'
+                  ? 'bg-red-600 hover:bg-red-700 text-white'
+                  : 'bg-amber-500 hover:bg-amber-600 text-black'
+              }`}
+              title="Switch between Back Camera and Front Camera"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>{facingMode === 'environment' ? 'Switch to Front Cam' : 'Switch to Back Cam'}</span>
+            </button>
+
+            {facingMode === 'environment' && backLenses.length > 1 && (
+              <button
+                type="button"
+                onClick={() => setBackLensIdx((prev) => (prev + 1) % backLenses.length)}
+                className="flex items-center gap-1 px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-semibold transition"
+                title="Cycle Rear Camera Lenses (Main / Wide / Macro)"
+              >
+                <span>Rear Lens {backLensIdx + 1}/{backLenses.length}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
                 setStrictImeiOnly(!strictImeiOnly);
                 setIgnoredHint(null);
               }}
@@ -440,30 +459,18 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
               }`}
             >
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span>{strictImeiOnly ? 'IMEI 1 Lock: ON' : 'Any Barcode'}</span>
+              <span>{strictImeiOnly ? 'IMEI 1 Lock' : 'Any Code'}</span>
             </button>
 
             <button
               type="button"
               onClick={() => triggerManualRefocus()}
               className="flex items-center gap-1 px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold transition"
-              title="Trigger Camera Auto-Focus"
+              title="Trigger Auto-Focus"
             >
               <Crosshair className="w-3.5 h-3.5" />
               <span>Refocus</span>
             </button>
-
-            {cameraIds.length > 1 && (
-              <button
-                type="button"
-                onClick={() => setSelectedCameraIdx((prev) => (prev + 1) % cameraIds.length)}
-                className="flex items-center gap-1 px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-semibold transition"
-                title="Switch Rear/Front Camera Lens"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Lens</span>
-              </button>
-            )}
 
             {hasTorch && (
               <button
