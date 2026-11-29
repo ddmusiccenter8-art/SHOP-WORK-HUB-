@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Barcode,
-  Search,
   Printer,
   Smartphone,
   DollarSign,
@@ -13,6 +12,9 @@ import {
   ShoppingBag,
   PackageSearch,
   Building2,
+  Plus,
+  Trash2,
+  X,
 } from 'lucide-react';
 import {
   db,
@@ -22,6 +24,7 @@ import {
   getDocs,
   addDoc,
   updateDoc,
+  deleteDoc,
   doc,
   onSnapshot,
   limit,
@@ -36,29 +39,41 @@ interface CashierPosProps {
   cashierName?: string;
 }
 
-export const SALE_MODE_OPTIONS = [
-  'Cash Sale',
-  'Dialog Lesi Pay',
-  'Dialog Finance',
-  'Fintrex Loan',
-  'Dialog eZ Cash',
-  'Helios',
-  'Coco Payment',
-  'PayEasy',
-  'Credit Card',
-  'Online Payment',
-] as const;
+export interface CustomFinanceCompany {
+  id: string;
+  name: string;
+  useTenure: boolean;
+  defaultDocFee: number;
+  isCustom?: boolean;
+}
 
-export type SaleModeOption = (typeof SALE_MODE_OPTIONS)[number];
+interface BillLineItem {
+  tempId: string;
+  imei: string;
+  imei2?: string;
+  model: string;
+  storage?: string;
+  color?: string;
+  mrp: number;
+  buyPrice: number;
+  warranty: string;
+  inventoryDocId?: string;
+  companySupplied: boolean;
+  isNonInventory: boolean;
+}
 
-const DEFAULT_TENURE_MODES = new Set<SaleModeOption>([
-  'Dialog Lesi Pay',
-  'Dialog Finance',
-  'Fintrex Loan',
-  'Helios',
-  'Coco Payment',
-  'PayEasy',
-]);
+const BUILTIN_SALE_MODES: CustomFinanceCompany[] = [
+  { id: 'cash', name: 'Cash Sale', useTenure: false, defaultDocFee: 0 },
+  { id: 'lesi_pay', name: 'Dialog Lesi Pay', useTenure: true, defaultDocFee: 0 },
+  { id: 'dialog_fin', name: 'Dialog Finance', useTenure: true, defaultDocFee: 0 },
+  { id: 'fintrex', name: 'Fintrex Loan', useTenure: true, defaultDocFee: 2600 },
+  { id: 'ez_cash', name: 'Dialog eZ Cash', useTenure: false, defaultDocFee: 0 },
+  { id: 'helios', name: 'Helios', useTenure: true, defaultDocFee: 0 },
+  { id: 'koko', name: 'KO KO', useTenure: true, defaultDocFee: 0 },
+  { id: 'payeasy', name: 'PayEasy', useTenure: true, defaultDocFee: 0 },
+  { id: 'credit_card', name: 'Credit Card', useTenure: false, defaultDocFee: 0 },
+  { id: 'online', name: 'Online Payment', useTenure: false, defaultDocFee: 0 },
+];
 
 const TENURE_MONTH_CHOICES = [3, 6, 9, 12, 15, 18, 24] as const;
 
@@ -73,44 +88,61 @@ const WARRANTY_OPTIONS = [
   'No Warranty',
 ] as const;
 
+const LOCAL_COMPANIES_KEY = 'methmi_custom_finance_companies_v1';
+
 export const CashierPos: React.FC<CashierPosProps> = ({
   branchName = 'PERIYAPALAM, SERUNUWARA',
   cashierName = 'Head Office Cashier',
 }) => {
-  // Inventory & Sales State
+  // Inventory, Sales, Staff & Finance Companies State
   const [inventoryList, setInventoryList] = useState<InventoryItem[]>([]);
   const [todaySales, setTodaySales] = useState<MainShopSale[]>([]);
   const [staffList, setStaffList] = useState<StaffProfile[]>([]);
+  const [customCompanies, setCustomCompanies] = useState<CustomFinanceCompany[]>(() => {
+    try {
+      const saved = localStorage.getItem(LOCAL_COMPANIES_KEY);
+      return saved ? (JSON.parse(saved) as CustomFinanceCompany[]) : [];
+    } catch {
+      return [];
+    }
+  });
 
-  // Active verified inventory item + Stock search + Manual/Company override
-  const [activeItem, setActiveItem] = useState<InventoryItem | null>(null);
+  // Top IMEI Entry Bar + Searchable Stock
   const [imeiInput, setImeiInput] = useState('');
-  const [phoneModelInput, setPhoneModelInput] = useState('');
   const [companySupplied, setCompanySupplied] = useState(false);
-  const [warranty, setWarranty] = useState<string>('1 Year Company');
   const [stockSearchQuery, setStockSearchQuery] = useState('');
   const [isStockDropdownOpen, setIsStockDropdownOpen] = useState(false);
   const [imeiNotice, setImeiNotice] = useState<{ type: 'error' | 'info'; text: string } | null>(null);
 
-  // Form State
+  // Added Phone(s) on the Current Bill (dropped down below after Enter / Add / Scan!)
+  const [billItems, setBillItems] = useState<BillLineItem[]>([]);
+
+  // Form State (Exact Order: SP Number -> NIC -> Name -> Mobile -> Sale Mode -> Pricing)
   const [invoiceNo, setInvoiceNo] = useState('');
   const [spNumber, setSpNumber] = useState('');
-  const [saleType, setSaleType] = useState<SaleModeOption>('Cash Sale');
+  const [customerNic, setCustomerNic] = useState('');
+  const [customerName, setCustomerName] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+
+  const [saleType, setSaleType] = useState<string>('Cash Sale');
   const [hasTenure, setHasTenure] = useState(false);
   const [tenureMonths, setTenureMonths] = useState<number>(12);
   const [monthlyRental, setMonthlyRental] = useState<number>(0);
 
-  const [customerName, setCustomerName] = useState('');
-  const [customerPhone, setCustomerPhone] = useState('');
-  const [customerNic, setCustomerNic] = useState('');
   const [staffName, setStaffName] = useState(cashierName);
-  const [mrp, setMrp] = useState<number>(0);
+  const [paymentMethod, setPaymentMethod] = useState<string>('Cash');
   const [downPayment, setDownPayment] = useState<number>(0);
   const [docFee, setDocFee] = useState<number>(0);
-  const [paymentMethod, setPaymentMethod] = useState<string>('Cash');
   const [cashReceived, setCashReceived] = useState<number>(0);
   const [isCashReceivedManual, setIsCashReceivedManual] = useState(false);
   const [remarks, setRemarks] = useState('');
+
+  // Add Finance Company Modal State
+  const [isAddCompanyOpen, setIsAddCompanyOpen] = useState(false);
+  const [newCompanyName, setNewCompanyName] = useState('');
+  const [newCompanyTenure, setNewCompanyTenure] = useState(true);
+  const [newCompanyDocFee, setNewCompanyDocFee] = useState<number>(0);
+  const [isSavingCompany, setIsSavingCompany] = useState(false);
 
   // Modals
   const [isScannerOpen, setIsScannerOpen] = useState(false);
@@ -125,6 +157,51 @@ export const CashierPos: React.FC<CashierPosProps> = ({
 
   useEffect(() => {
     setInvoiceNo(generateInvoiceNo());
+  }, []);
+
+  // Merged list of built-in + custom finance companies
+  const allSaleModes = useMemo(() => {
+    const map = new Map<string, CustomFinanceCompany>();
+    BUILTIN_SALE_MODES.forEach((m) => map.set(m.name.toLowerCase(), m));
+    customCompanies.forEach((c) => {
+      if (c.name && !map.has(c.name.toLowerCase())) {
+        map.set(c.name.toLowerCase(), { ...c, isCustom: true });
+      }
+    });
+    return Array.from(map.values());
+  }, [customCompanies]);
+
+  // Listen to custom finance companies in Firestore (with localStorage mirror)
+  useEffect(() => {
+    const q = query(collection(db, 'pos_finance_companies'));
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const list: CustomFinanceCompany[] = [];
+        snapshot.forEach((d) => {
+          const data = d.data() as Record<string, unknown>;
+          if (data.name) {
+            list.push({
+              id: d.id,
+              name: String(data.name),
+              useTenure: Boolean(data.useTenure),
+              defaultDocFee: Number(data.defaultDocFee) || 0,
+              isCustom: true,
+            });
+          }
+        });
+        setCustomCompanies(list);
+        try {
+          localStorage.setItem(LOCAL_COMPANIES_KEY, JSON.stringify(list));
+        } catch {
+          // Ignore storage quota issues
+        }
+      },
+      () => {
+        // Keep localStorage cache if Firestore rules restrict collection
+      }
+    );
+    return () => unsubscribe();
   }, []);
 
   // Listen to Inventory
@@ -205,38 +282,68 @@ export const CashierPos: React.FC<CashierPosProps> = ({
       .slice(0, 40);
   }, [availableStock, stockSearchQuery]);
 
-  // Apply selected stock item cleanly to form fields
-  const selectStockItem = useCallback(
-    (item: InventoryItem) => {
-      const displayLabel = [item.brand, item.model, item.storage].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
-      setActiveItem(item);
-      setImeiInput(item.imei);
-      setPhoneModelInput(displayLabel);
-      setMrp(item.mrp || 0);
-      setCompanySupplied(false);
-      setImeiNotice(null);
-      setIsStockDropdownOpen(false);
-      setStockSearchQuery('');
-      if (saleType === 'Fintrex Loan') {
-        setDocFee(2600);
+  // Add an inventory item or manual/company IMEI directly onto the bill below & clear top box!
+  const addItemToBill = useCallback(
+    (item: InventoryItem | null, fallbackImei: string) => {
+      const targetImei = item ? item.imei : fallbackImei.trim();
+      if (!targetImei) return;
+
+      if (billItems.some((b) => b.imei === targetImei)) {
+        playSound('error');
+        setImeiNotice({ type: 'error', text: `IMEI ${targetImei} is already added to this bill.` });
+        setImeiInput('');
+        return;
       }
+
+      const displayLabel = item
+        ? [item.brand, item.model, item.storage].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim()
+        : '';
+
+      const newLine: BillLineItem = {
+        tempId: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        imei: targetImei,
+        imei2: item?.imei2 || '',
+        model: displayLabel,
+        storage: item?.storage || '',
+        color: item?.color || '',
+        mrp: item?.mrp || 0,
+        buyPrice: item?.buyPrice || 0,
+        warranty: '1 Year Company',
+        inventoryDocId: item?.id,
+        companySupplied: companySupplied || !item,
+        isNonInventory: !item,
+      };
+
+      setBillItems((prev) => [...prev, newLine]);
+      setImeiInput('');
+      setStockSearchQuery('');
+      setIsStockDropdownOpen(false);
+      setCompanySupplied(false);
+
+      if (!item) {
+        setImeiNotice({
+          type: 'info',
+          text: `IMEI ${targetImei} added below as Company / External Stock — enter Phone Model (e.g. Vivo Y05 128) & Selling Price.`,
+        });
+      } else {
+        setImeiNotice(null);
+      }
+
       playSound('beep');
     },
-    [saleType]
+    [billItems, companySupplied]
   );
 
-  // Handle Barcode / IMEI Lookup
-  const handleImeiLookup = useCallback(
-    async (lookupImei: string) => {
-      const cleanImei = lookupImei.trim();
+  // Explicit Add / Enter / Camera Scan lookup handler
+  const handleAddOrLookupImei = useCallback(
+    async (rawCode?: string) => {
+      const cleanImei = (rawCode ?? imeiInput).trim();
       if (!cleanImei) return;
-      setImeiInput(cleanImei);
       setImeiNotice(null);
 
-      // Search local list first (matches IMEI 1 or maps IMEI 2 back to its item)
-      let item = inventoryList.find((i) => i.imei === cleanImei || i.imei2 === cleanImei);
+      // Search local inventory first (matches IMEI 1 or IMEI 2)
+      let item = inventoryList.find((i) => i.imei === cleanImei || i.imei2 === cleanImei) || null;
 
-      // Fallback Firestore query
       if (!item) {
         try {
           const q1 = query(collection(db, 'inventory'), where('imei', '==', cleanImei), limit(1));
@@ -255,77 +362,148 @@ export const CashierPos: React.FC<CashierPosProps> = ({
         }
       }
 
-      if (!item) {
-        setActiveItem(null);
-        setImeiNotice({
-          type: 'info',
-          text: `IMEI ${cleanImei} is not in shop warehouse stock — you can type Phone Model (e.g. Vivo Y05 128) & MRP below to bill as Company / External Stock.`,
-        });
-        return;
-      }
-
-      // Check if already sold
-      if (item.status === 'Sold' || item.status === 'Loan Sold' || item.status === 'Cash Sold') {
+      if (item && (item.status === 'Sold' || item.status === 'Loan Sold' || item.status === 'Cash Sold')) {
         playSound('error');
         setImeiNotice({
           type: 'error',
           text: `Warning: IMEI ${cleanImei} (${item.model}) is already marked as ${item.status}!`,
         });
-        setActiveItem(null);
         return;
       }
 
-      selectStockItem(item);
+      addItemToBill(companySupplied ? null : item, cleanImei);
     },
-    [inventoryList, selectStockItem]
+    [imeiInput, inventoryList, companySupplied, addItemToBill]
   );
 
-  const handleSaleModeChange = (mode: SaleModeOption) => {
-    setSaleType(mode);
-    const autoTenure = DEFAULT_TENURE_MODES.has(mode);
+  const handleSaleModeChange = (modeName: string) => {
+    setSaleType(modeName);
+    const cfg = allSaleModes.find((m) => m.name === modeName);
+    const autoTenure = cfg ? cfg.useTenure : false;
     setHasTenure(autoTenure);
-    if (mode === 'Fintrex Loan') {
-      setDocFee(2600);
+    if (cfg && cfg.defaultDocFee > 0) {
+      setDocFee(cfg.defaultDocFee);
     } else if (!autoTenure) {
       setDocFee(0);
     }
 
-    if (mode === 'Cash Sale') setPaymentMethod('Cash');
-    else if (mode === 'Credit Card') setPaymentMethod('Card');
-    else if (mode === 'Online Payment') setPaymentMethod('Bank Transfer');
-    else setPaymentMethod(mode);
+    if (modeName === 'Cash Sale') setPaymentMethod('Cash');
+    else if (modeName === 'Credit Card') setPaymentMethod('Card');
+    else if (modeName === 'Online Payment') setPaymentMethod('Bank Transfer');
+    else setPaymentMethod(modeName);
   };
 
-  // Calculations:
-  // For finance/installment modes (or when DP/Doc Fee entered), customer pays Down Payment + Document Fees.
-  // For direct Cash Sale with 0 DP and 0 Doc Fee, customer pays Selling Price (MRP).
+  // Save new custom Finance Company
+  const handleSaveCustomCompany = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newCompanyName.trim();
+    if (!clean) return;
+    if (allSaleModes.some((m) => m.name.toLowerCase() === clean.toLowerCase())) {
+      alert('This finance / payment company already exists.');
+      return;
+    }
+
+    setIsSavingCompany(true);
+    const localId = `custom_${Date.now()}`;
+    const newEntry: CustomFinanceCompany = {
+      id: localId,
+      name: clean,
+      useTenure: newCompanyTenure,
+      defaultDocFee: Number(newCompanyDocFee) || 0,
+      isCustom: true,
+    };
+
+    try {
+      const ref = await addDoc(collection(db, 'pos_finance_companies'), {
+        name: clean,
+        useTenure: newCompanyTenure,
+        defaultDocFee: Number(newCompanyDocFee) || 0,
+        createdAt: Date.now(),
+      });
+      newEntry.id = ref.id;
+    } catch {
+      // Fallback: keep in localStorage cleanly
+      const updated = [...customCompanies, newEntry];
+      setCustomCompanies(updated);
+      try {
+        localStorage.setItem(LOCAL_COMPANIES_KEY, JSON.stringify(updated));
+      } catch {
+        // Ignore
+      }
+    } finally {
+      setIsSavingCompany(false);
+    }
+
+    playSound('success');
+    setSaleType(clean);
+    setHasTenure(newCompanyTenure);
+    setDocFee(Number(newCompanyDocFee) || 0);
+    setPaymentMethod(clean);
+    setNewCompanyName('');
+    setNewCompanyDocFee(0);
+    setIsAddCompanyOpen(false);
+  };
+
+  const handleDeleteCustomCompany = async (company: CustomFinanceCompany) => {
+    if (!window.confirm(`Remove "${company.name}" from Finance Companies?`)) return;
+    try {
+      if (!company.id.startsWith('custom_')) {
+        await deleteDoc(doc(db, 'pos_finance_companies', company.id));
+      }
+    } catch {
+      // Fall back to local removal
+    }
+    const updated = customCompanies.filter((c) => c.id !== company.id);
+    setCustomCompanies(updated);
+    try {
+      localStorage.setItem(LOCAL_COMPANIES_KEY, JSON.stringify(updated));
+    } catch {
+      // Ignore
+    }
+    if (saleType === company.name) {
+      handleSaleModeChange('Cash Sale');
+    }
+  };
+
+  // Calculations aggregated from Bill Items
+  const mrpTotal = useMemo(() => billItems.reduce((sum, item) => sum + (Number(item.mrp) || 0), 0), [billItems]);
+  const buyTotal = useMemo(() => billItems.reduce((sum, item) => sum + (Number(item.buyPrice) || 0), 0), [billItems]);
+
   const isFinanceOrInstallment = saleType !== 'Cash Sale' || hasTenure || downPayment > 0 || docFee > 0;
-  const autoAmountReceived = isFinanceOrInstallment ? (downPayment + docFee) : mrp;
+  const autoAmountReceived = isFinanceOrInstallment ? downPayment + docFee : mrpTotal;
   const effectiveAmountReceived = isCashReceivedManual ? cashReceived : autoAmountReceived;
-  const financedBalance = Math.max(0, mrp - downPayment);
-  const netPayable = mrp;
+  const financedBalance = Math.max(0, mrpTotal - downPayment);
+
+  // Update individual bill item field cleanly
+  const updateBillItem = (tempId: string, patch: Partial<BillLineItem>) => {
+    setBillItems((prev) => prev.map((it) => (it.tempId === tempId ? { ...it, ...patch } : it)));
+  };
+
+  const removeBillItem = (tempId: string) => {
+    setBillItems((prev) => prev.filter((it) => it.tempId !== tempId));
+    playSound('beep');
+  };
 
   // Submit Sale & Print Bill
   const handleCompleteSale = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanImei = imeiInput.trim();
-    const cleanModel = phoneModelInput.trim();
-
-    if (!cleanImei) {
-      setImeiNotice({ type: 'error', text: 'Please scan or enter Phone IMEI 1 first.' });
+    if (billItems.length === 0) {
+      setImeiNotice({
+        type: 'error',
+        text: 'Please type/scan IMEI 1 and press Enter or click Add to add the phone to the bill below.',
+      });
       playSound('error');
       return;
     }
-    if (!cleanModel) {
-      alert('Please enter the Phone Model (e.g. Vivo Y05 128).');
+
+    if (billItems.some((it) => !it.model.trim() || !it.imei.trim())) {
+      alert('Please enter Phone Model (e.g. Vivo Y05 128) for every added IMEI on the bill.');
       return;
     }
     if (!customerName.trim() || !customerPhone.trim()) {
-      alert('Please enter Customer Name and Mobile Number.');
+      alert('Please enter Customer Full Name and Mobile Number.');
       return;
     }
-
-    const isExternalOrCompany = companySupplied || !activeItem;
 
     setIsSubmitting(true);
     try {
@@ -333,10 +511,8 @@ export const CashierPos: React.FC<CashierPosProps> = ({
       const dateStr = now.toISOString().split('T')[0];
       const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       const nowMs = Date.now();
-
-      const canonicalImei = activeItem ? activeItem.imei : cleanImei;
-      const itemBuyPrice = activeItem?.buyPrice || 0;
       const cleanSp = spNumber.trim();
+      const primary = billItems[0];
 
       const newSalePayload = cleanForFirestore({
         invoiceNumber: invoiceNo,
@@ -350,36 +526,34 @@ export const CashierPos: React.FC<CashierPosProps> = ({
         custNic: customerNic.trim() || '-',
         customerPhone: customerPhone.trim(),
         custPhone: customerPhone.trim(),
-        imei: canonicalImei,
-        model: cleanModel,
-        storage: activeItem?.storage || '',
-        warranty,
-        companySupplied: isExternalOrCompany,
-        isNonInventory: !activeItem,
-        mrp: mrp,
-        sellingPrice: mrp,
-        buyPrice: itemBuyPrice,
+        imei: primary.imei,
+        model: billItems.length > 1 ? `${primary.model} (+${billItems.length - 1})` : primary.model,
+        storage: primary.storage || '',
+        warranty: primary.warranty,
+        companySupplied: billItems.some((b) => b.companySupplied),
+        isNonInventory: billItems.every((b) => b.isNonInventory),
+        mrp: mrpTotal,
+        sellingPrice: mrpTotal,
+        buyPrice: buyTotal,
         discount: 0,
-        items: [
-          {
-            imei: canonicalImei,
-            imei2: activeItem?.imei2 || '',
-            model: cleanModel,
-            storage: activeItem?.storage || '',
-            color: activeItem?.color || '',
-            warranty,
-            mrp: mrp,
-            buyPrice: itemBuyPrice,
-            discount: 0,
-            finalPrice: mrp,
-            inventoryDocId: activeItem?.id || '',
-          },
-        ],
+        items: billItems.map((b) => ({
+          imei: b.imei,
+          imei2: b.imei2 || '',
+          model: b.model.trim(),
+          storage: b.storage || '',
+          color: b.color || '',
+          warranty: b.warranty,
+          mrp: b.mrp,
+          buyPrice: b.buyPrice,
+          discount: 0,
+          finalPrice: b.mrp,
+          inventoryDocId: b.inventoryDocId || '',
+        })),
         paymentMethod: paymentMethod,
-        totalMrp: mrp,
+        totalMrp: mrpTotal,
         totalDiscount: 0,
-        netTotal: mrp,
-        netProfit: activeItem ? mrp - itemBuyPrice : 0,
+        netTotal: mrpTotal,
+        netProfit: billItems.some((b) => !b.isNonInventory) ? mrpTotal - buyTotal : 0,
         downPayment: downPayment || 0,
         docFee: docFee || 0,
         tenureMonths: hasTenure ? tenureMonths : null,
@@ -402,16 +576,18 @@ export const CashierPos: React.FC<CashierPosProps> = ({
       const saleRef = await addDoc(collection(db, 'main_shop_sales'), newSalePayload);
       const fullSaleRecord: MainShopSale = normalizeMainShopSale(saleRef.id, newSalePayload);
 
-      // 2. Mark inventory item as Sold if linked to warehouse inventory
-      if (activeItem?.id) {
-        await updateDoc(doc(db, 'inventory', activeItem.id), {
-          status: 'Sold',
-          soldAt: nowMs,
-          soldDate: dateStr,
-          soldPrice: mrp,
-          soldType: saleType,
-          saleDocId: saleRef.id,
-        });
+      // 2. Mark all inventory-linked items on the bill as Sold
+      for (const b of billItems) {
+        if (b.inventoryDocId) {
+          await updateDoc(doc(db, 'inventory', b.inventoryDocId), {
+            status: 'Sold',
+            soldAt: nowMs,
+            soldDate: dateStr,
+            soldPrice: b.mrp,
+            soldType: saleType,
+            saleDocId: saleRef.id,
+          });
+        }
       }
 
       playSound('success');
@@ -419,18 +595,17 @@ export const CashierPos: React.FC<CashierPosProps> = ({
       setSelectedSaleForPrint(fullSaleRecord);
 
       // Reset form
-      setActiveItem(null);
+      setBillItems([]);
       setImeiInput('');
-      setPhoneModelInput('');
       setSpNumber('');
       setCompanySupplied(false);
       setImeiNotice(null);
       setCustomerName('');
       setCustomerPhone('');
       setCustomerNic('');
-      setMrp(0);
       setDownPayment(0);
-      setDocFee(saleType === 'Fintrex Loan' ? 2600 : 0);
+      const currentMode = allSaleModes.find((m) => m.name === saleType);
+      setDocFee(currentMode?.defaultDocFee || 0);
       setMonthlyRental(0);
       setCashReceived(0);
       setIsCashReceivedManual(false);
@@ -526,7 +701,9 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                   <Barcode className="w-5 h-5 text-red-600" />
                   <span>New Sale & Tax Invoice</span>
                 </h2>
-                <p className="text-xs text-slate-500">Scan IMEI 1, search warehouse stock, or bill a company-supplied phone</p>
+                <p className="text-xs text-slate-500">
+                  Scan or type IMEI 1 and press Enter / Add to place the phone on the bill below
+                </p>
               </div>
               <div className="text-right">
                 <span className="text-xs font-mono font-bold text-red-600 bg-red-50 border border-red-200 px-2.5 py-1 rounded-lg">
@@ -535,24 +712,18 @@ export const CashierPos: React.FC<CashierPosProps> = ({
               </div>
             </div>
 
-            {/* Step 1: IMEI 1 Scan & Searchable Stock Picker */}
+            {/* Step 1: IMEI 1 Entry Bar + Explicit Add + Search Stock */}
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-xs font-bold text-slate-700 uppercase tracking-wide">
-                  1. Scan or Enter Phone IMEI 1 *
+                  1. Scan or Enter Phone IMEI 1 (Press Enter or Click Add) *
                 </label>
 
                 <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer select-none bg-slate-100 hover:bg-slate-200/70 px-3 py-1 rounded-full transition">
                   <input
                     type="checkbox"
                     checked={companySupplied}
-                    onChange={(e) => {
-                      const checked = e.target.checked;
-                      setCompanySupplied(checked);
-                      if (checked) {
-                        setActiveItem(null);
-                      }
-                    }}
+                    onChange={(e) => setCompanySupplied(e.target.checked)}
                     className="rounded border-slate-400 text-red-600 focus:ring-red-500"
                   />
                   <Building2 className="w-3.5 h-3.5 text-red-600" />
@@ -561,29 +732,29 @@ export const CashierPos: React.FC<CashierPosProps> = ({
               </div>
 
               <div className="flex gap-2">
-                <div className="relative flex-1">
-                  <input
-                    type="text"
-                    value={imeiInput}
-                    onChange={(e) => setImeiInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleImeiLookup(imeiInput);
-                      }
-                    }}
-                    placeholder="Scan IMEI 1 or type 15-digit IMEI (Press Enter)"
-                    className="w-full pl-3 pr-10 py-2.5 bg-white border border-slate-300 rounded-xl text-sm font-mono font-medium focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => handleImeiLookup(imeiInput)}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-red-600 transition"
-                    title="Verify IMEI"
-                  >
-                    <Search className="w-4 h-4" />
-                  </button>
-                </div>
+                <input
+                  type="text"
+                  value={imeiInput}
+                  onChange={(e) => setImeiInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddOrLookupImei(imeiInput);
+                    }
+                  }}
+                  placeholder="Type or scan 15-digit IMEI 1, then press Enter or Add..."
+                  className="flex-1 px-3 py-2.5 bg-white border border-slate-300 rounded-xl text-sm font-mono font-medium focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500"
+                />
+
+                <button
+                  type="button"
+                  onClick={() => handleAddOrLookupImei(imeiInput)}
+                  disabled={!imeiInput.trim()}
+                  className="flex items-center gap-1 px-4 py-2.5 bg-red-600 hover:bg-red-700 disabled:opacity-40 text-white rounded-xl text-xs font-bold transition shadow-sm"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Add</span>
+                </button>
 
                 <button
                   type="button"
@@ -608,7 +779,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                       setStockSearchQuery(e.target.value);
                       setIsStockDropdownOpen(true);
                     }}
-                    placeholder={`Search Available Stock (${availableStock.length} units ready — type model, storage, or IMEI)...`}
+                    placeholder={`Search Available Stock (${availableStock.length} units ready — click any unit to add to bill)...`}
                     className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 focus:outline-none focus:bg-white focus:ring-2 focus:ring-red-500/30"
                   />
                 </div>
@@ -626,7 +797,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                           type="button"
                           onMouseDown={(e) => {
                             e.preventDefault();
-                            selectStockItem(i);
+                            addItemToBill(i, i.imei);
                           }}
                           className="w-full text-left px-3 py-2 hover:bg-red-50/70 transition flex items-center justify-between gap-2 text-xs"
                         >
@@ -662,61 +833,106 @@ export const CashierPos: React.FC<CashierPosProps> = ({
               )}
             </div>
 
-            {/* Verified Stock Item Banner */}
-            {activeItem && !companySupplied && (
-              <div className="p-3.5 bg-emerald-50/80 border border-emerald-200 rounded-2xl flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 bg-emerald-600 text-white rounded-xl flex items-center justify-center font-bold">
-                    ✓
-                  </div>
-                  <div>
-                    <div className="font-bold text-slate-900 text-sm">
-                      Warehouse Stock Verified: {activeItem.brand} {activeItem.model} {activeItem.storage}
-                    </div>
-                    <div className="text-xs text-slate-600 font-mono">
-                      IMEI 1: {activeItem.imei} {activeItem.color ? `• ${activeItem.color}` : ''}
-                    </div>
-                  </div>
-                </div>
-                <div className="text-right">
-                  <div className="text-[11px] text-slate-500">Stock MRP</div>
-                  <div className="text-sm font-bold text-emerald-800">{formatLKR(activeItem.mrp)}</div>
-                </div>
-              </div>
-            )}
-
             {/* Main Checkout Form */}
             <form onSubmit={handleCompleteSale} className="space-y-4 pt-1">
-              {/* Row 1: Phone Model (Editable) & Warranty */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <div className="md:col-span-2">
-                  <label className="text-xs font-semibold text-slate-600 block mb-1">
-                    2. Phone Model & Storage * <span className="text-slate-400 font-normal">(Auto-filled or type manually)</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={phoneModelInput}
-                    onChange={(e) => setPhoneModelInput(e.target.value)}
-                    placeholder="e.g. Vivo Y05 128"
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-red-500"
-                  />
+              {/* Added Phones on Current Bill */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-700 uppercase tracking-wide">
+                    2. Phone(s) Added to Bill ({billItems.length})
+                  </span>
+                  {billItems.length > 0 && (
+                    <span className="text-xs font-bold text-emerald-700">
+                      Total MRP: {formatLKR(mrpTotal)}
+                    </span>
+                  )}
                 </div>
 
-                <div>
-                  <label className="text-xs font-semibold text-slate-600 block mb-1">Warranty</label>
-                  <select
-                    value={warranty}
-                    onChange={(e) => setWarranty(e.target.value)}
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
-                  >
-                    {WARRANTY_OPTIONS.map((w) => (
-                      <option key={w} value={w}>
-                        {w}
-                      </option>
+                {billItems.length === 0 ? (
+                  <div className="p-4 border-2 border-dashed border-slate-200 rounded-2xl text-center text-xs text-slate-400">
+                    No phone added yet. Type/Scan an IMEI above and press <strong>Enter</strong> or click <strong>Add</strong> so it appears here on the bill.
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {billItems.map((item, idx) => (
+                      <div
+                        key={item.tempId}
+                        className="p-3.5 bg-emerald-50/50 border border-emerald-200 rounded-2xl space-y-2.5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span className="w-5 h-5 rounded-full bg-slate-900 text-white font-bold flex items-center justify-center text-[11px]">
+                              {idx + 1}
+                            </span>
+                            <span className="font-mono font-bold text-slate-900">IMEI: {item.imei}</span>
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                item.isNonInventory
+                                  ? 'bg-blue-100 text-blue-800'
+                                  : 'bg-emerald-100 text-emerald-800'
+                              }`}
+                            >
+                              {item.isNonInventory ? 'Company / External Stock' : 'Warehouse Stock'}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => removeBillItem(item.tempId)}
+                            className="p-1 text-slate-400 hover:text-rose-600 rounded-lg transition"
+                            title="Remove phone from bill"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+                          <div className="md:col-span-6">
+                            <label className="text-[11px] font-semibold text-slate-600 block mb-0.5">
+                              Phone Model & Storage *
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              value={item.model}
+                              onChange={(e) => updateBillItem(item.tempId, { model: e.target.value })}
+                              placeholder="e.g. Vivo Y05 128"
+                              className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-red-500"
+                            />
+                          </div>
+
+                          <div className="md:col-span-3">
+                            <label className="text-[11px] font-semibold text-slate-600 block mb-0.5">Warranty</label>
+                            <select
+                              value={item.warranty}
+                              onChange={(e) => updateBillItem(item.tempId, { warranty: e.target.value })}
+                              className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-xl text-xs font-medium focus:outline-none focus:ring-2 focus:ring-red-500"
+                            >
+                              {WARRANTY_OPTIONS.map((w) => (
+                                <option key={w} value={w}>
+                                  {w}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div className="md:col-span-3">
+                            <label className="text-[11px] font-semibold text-slate-600 block mb-0.5">
+                              Selling MRP (LKR) *
+                            </label>
+                            <input
+                              type="number"
+                              required
+                              value={item.mrp || ''}
+                              onChange={(e) => updateBillItem(item.tempId, { mrp: parseFloat(e.target.value) || 0 })}
+                              placeholder="0.00"
+                              className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-xl text-sm font-bold text-red-700 focus:outline-none focus:ring-2 focus:ring-red-500"
+                            />
+                          </div>
+                        </div>
+                      </div>
                     ))}
-                  </select>
-                </div>
+                  </div>
+                )}
               </div>
 
               {/* Row 2: SP Number -> Customer NIC -> Customer Name -> Customer Mobile Number */}
@@ -768,20 +984,29 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                 </div>
               </div>
 
-              {/* Row 3: Sale Mode / Company Dropdown, Staff & Payment Method */}
+              {/* Row 3: Sale Mode / Finance Company (+ Add button), Staff & Payment Method */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div>
-                  <label className="text-xs font-semibold text-slate-600 block mb-1">
-                    Sale Mode / Finance Company *
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-semibold text-slate-600">Sale Mode / Finance Company *</label>
+                    <button
+                      type="button"
+                      onClick={() => setIsAddCompanyOpen(true)}
+                      className="text-[11px] font-bold text-red-600 hover:text-red-800 flex items-center gap-0.5"
+                      title="Add or manage custom finance companies"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>Add Company</span>
+                    </button>
+                  </div>
                   <select
                     value={saleType}
-                    onChange={(e) => handleSaleModeChange(e.target.value as SaleModeOption)}
+                    onChange={(e) => handleSaleModeChange(e.target.value)}
                     className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-red-500"
                   >
-                    {SALE_MODE_OPTIONS.map((mode) => (
-                      <option key={mode} value={mode}>
-                        {mode === 'Cash Sale' ? 'Cash Sale (Direct Retail)' : mode}
+                    {allSaleModes.map((mode) => (
+                      <option key={mode.id} value={mode.name}>
+                        {mode.name === 'Cash Sale' ? 'Cash Sale (Direct Retail)' : mode.name}
                       </option>
                     ))}
                   </select>
@@ -813,13 +1038,13 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                     <option value="Cash">Cash</option>
                     <option value="Card">Credit / Debit Card</option>
                     <option value="Bank Transfer">Online / Bank Transfer</option>
-                    <option value="Dialog Lesi Pay">Dialog Lesi Pay</option>
-                    <option value="Dialog Finance">Dialog Finance</option>
-                    <option value="Dialog eZ Cash">Dialog eZ Cash</option>
-                    <option value="Fintrex Loan">Fintrex Loan</option>
-                    <option value="Helios">Helios</option>
-                    <option value="Coco Payment">Coco Payment</option>
-                    <option value="PayEasy">PayEasy</option>
+                    {allSaleModes
+                      .filter((m) => m.name !== 'Cash Sale' && m.name !== 'Credit Card' && m.name !== 'Online Payment')
+                      .map((m) => (
+                        <option key={m.id} value={m.name}>
+                          {m.name}
+                        </option>
+                      ))}
                   </select>
                 </div>
               </div>
@@ -873,18 +1098,13 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                 )}
               </div>
 
-              {/* Pricing Details: Selling Price (MRP) | Down Payment | Document Fees | Amount Received (DP + Doc Fee) */}
+              {/* Pricing Details: Selling Price (Total MRP) | Down Payment | Document Fees | Amount Received (DP + Doc Fee) */}
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3 pt-1">
                 <div>
-                  <label className="text-xs font-semibold text-slate-600 block mb-1">Selling Price (MRP) *</label>
-                  <input
-                    type="number"
-                    required
-                    value={mrp || ''}
-                    onChange={(e) => setMrp(parseFloat(e.target.value) || 0)}
-                    placeholder="0.00"
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-bold focus:outline-none focus:ring-2 focus:ring-red-500"
-                  />
+                  <label className="text-xs font-semibold text-slate-600 block mb-1">Selling Price (MRP)</label>
+                  <div className="px-3 py-2 bg-slate-100 border border-slate-200 rounded-xl text-sm font-bold text-slate-900">
+                    {formatLKR(mrpTotal)}
+                  </div>
                 </div>
 
                 <div>
@@ -935,7 +1155,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                   <div className="text-[10px] text-slate-500 mt-0.5">
                     {isFinanceOrInstallment
                       ? `DP + Doc Fee = ${formatLKR(downPayment + docFee)}`
-                      : `Cash MRP = ${formatLKR(mrp)}`}
+                      : `Cash MRP = ${formatLKR(mrpTotal)}`}
                   </div>
                 </div>
               </div>
@@ -955,7 +1175,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
               <div className="pt-2">
                 <button
                   type="submit"
-                  disabled={isSubmitting || !imeiInput.trim() || !phoneModelInput.trim()}
+                  disabled={isSubmitting || billItems.length === 0}
                   className="w-full py-3.5 bg-gradient-to-r from-red-600 to-red-700 hover:from-red-700 hover:to-red-800 disabled:opacity-50 text-white rounded-2xl font-bold text-base shadow-lg shadow-red-600/30 transition flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
                 >
                   {isSubmitting ? (
@@ -967,7 +1187,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                     <>
                       <CheckCircle2 className="w-5 h-5" />
                       <span>
-                        Complete Sale & Print Tax Invoice (Received: {formatLKR(effectiveAmountReceived)} • MRP: {formatLKR(netPayable)})
+                        Complete Sale & Print Tax Invoice (Received: {formatLKR(effectiveAmountReceived)} • MRP: {formatLKR(mrpTotal)})
                       </span>
                     </>
                   )}
@@ -1028,11 +1248,106 @@ export const CashierPos: React.FC<CashierPosProps> = ({
         </div>
       </div>
 
-      {/* Barcode Camera Scanner Modal (Strict IMEI 1 Slit Scanner) */}
+      {/* Add / Manage Custom Finance Companies Modal */}
+      {isAddCompanyOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm print:hidden"
+          onClick={() => setIsAddCompanyOpen(false)}
+        >
+          <div
+            className="bg-white rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl border border-slate-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-base font-bold text-slate-900">Add / Manage Finance Companies</h3>
+              <button
+                type="button"
+                onClick={() => setIsAddCompanyOpen(false)}
+                className="p-1 text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveCustomCompany} className="space-y-3 text-xs">
+              <div>
+                <label className="text-slate-700 font-semibold block mb-1">Company / Payment Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={newCompanyName}
+                  onChange={(e) => setNewCompanyName(e.target.value)}
+                  placeholder="e.g. LOLC Finance / MintPay / HNB Solo"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 items-center">
+                <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer pt-3">
+                  <input
+                    type="checkbox"
+                    checked={newCompanyTenure}
+                    onChange={(e) => setNewCompanyTenure(e.target.checked)}
+                    className="rounded border-slate-400 text-red-600 focus:ring-red-500"
+                  />
+                  <span>Installment Tenure</span>
+                </label>
+
+                <div>
+                  <label className="text-slate-700 font-semibold block mb-1">Default Doc Fee (LKR)</label>
+                  <input
+                    type="number"
+                    value={newCompanyDocFee || ''}
+                    onChange={(e) => setNewCompanyDocFee(parseFloat(e.target.value) || 0)}
+                    placeholder="0"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-semibold"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isSavingCompany || !newCompanyName.trim()}
+                className="w-full py-2.5 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold shadow-sm transition disabled:opacity-50"
+              >
+                {isSavingCompany ? 'Saving...' : '+ Add & Select Company'}
+              </button>
+            </form>
+
+            {customCompanies.length > 0 && (
+              <div className="pt-3 border-t border-slate-100 space-y-1.5 text-xs">
+                <div className="font-bold text-slate-600 uppercase text-[10px]">Custom Companies Added</div>
+                <div className="max-h-36 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-xl">
+                  {customCompanies.map((c) => (
+                    <div key={c.id} className="px-3 py-2 flex items-center justify-between">
+                      <div>
+                        <span className="font-semibold text-slate-900">{c.name}</span>
+                        <span className="text-[10px] text-slate-400 ml-2">
+                          {c.useTenure ? 'Tenure ON' : 'Direct'} {c.defaultDocFee > 0 ? `• Doc ${formatLKR(c.defaultDocFee)}` : ''}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCustomCompany(c)}
+                        className="p-1 text-slate-400 hover:text-rose-600"
+                        title="Remove custom company"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Barcode Camera Scanner Modal (Strict IMEI 1 Slit Scanner -> auto adds to bill!) */}
       <CameraScannerModal
         isOpen={isScannerOpen}
         onClose={() => setIsScannerOpen(false)}
-        onScanSuccess={(code) => handleImeiLookup(code)}
+        onScanSuccess={(code) => handleAddOrLookupImei(code)}
         title="POS Ultra-HD IMEI 1 Scanner"
         mode="imei1"
       />

@@ -11,17 +11,21 @@ import {
   Camera, 
   RotateCcw,
   Sparkles,
-  Download
+  Download,
+  Trash2,
+  X
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { 
   db, 
   collection, 
+  doc,
   onSnapshot, 
   query, 
   addDoc, 
   getDocs, 
-  where 
+  where,
+  writeBatch
 } from '../../services/firebase';
 import type { InventoryItem, RegisteredShop } from '../../types';
 import { formatLKR, playSound, normalizeShop, normalizeInventory } from '../../utils';
@@ -67,6 +71,10 @@ export const InventoryManager: React.FC = () => {
   const [imeiList, setImeiList] = useState<string[]>([]);
   const [isSaving, setIsSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+  const [isClearModalOpen, setIsClearModalOpen] = useState(false);
+  const [clearScope, setClearScope] = useState<'active_only' | 'all'>('all');
+  const [clearConfirmText, setClearConfirmText] = useState('');
+  const [isClearing, setIsClearing] = useState(false);
 
   // Listen to Inventory (fetch all without orderBy('createdAt') so legacy docs with timestamp also load)
   useEffect(() => {
@@ -283,6 +291,51 @@ export const InventoryManager: React.FC = () => {
     .filter(i => i.status === 'Available' || i.status === 'Allocated')
     .reduce((acc, i) => acc + (i.mrp || 0), 0);
 
+  // Batch delete inventory items safely in chunks of 400
+  const handleConfirmClearInventory = async () => {
+    if (clearConfirmText.trim().toUpperCase() !== 'DELETE') {
+      alert('Please type DELETE to confirm removing inventory items.');
+      return;
+    }
+
+    const targets =
+      clearScope === 'active_only'
+        ? inventoryList.filter(i => i.status === 'Available' || i.status === 'Allocated')
+        : inventoryList;
+
+    if (targets.length === 0) {
+      setIsClearModalOpen(false);
+      return;
+    }
+
+    setIsClearing(true);
+    try {
+      const chunkSize = 400;
+      for (let i = 0; i < targets.length; i += chunkSize) {
+        const chunk = targets.slice(i, i + chunkSize);
+        const batch = writeBatch(db);
+        chunk.forEach(item => {
+          batch.delete(doc(db, 'inventory', item.id));
+        });
+        await batch.commit();
+      }
+      playSound('success');
+      setStatusMsg({
+        text: `Cleared ${targets.length} inventory item(s). You can now upload clean stock!`,
+        type: 'success',
+      });
+      setIsClearModalOpen(false);
+      setClearConfirmText('');
+    } catch (err: unknown) {
+      setStatusMsg({
+        text: 'Error clearing inventory: ' + (err instanceof Error ? err.message : String(err)),
+        type: 'error',
+      });
+    } finally {
+      setIsClearing(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* KPI Overview */}
@@ -365,7 +418,21 @@ export const InventoryManager: React.FC = () => {
         </div>
 
         {/* Action Buttons */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {inventoryList.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setClearConfirmText('');
+                setIsClearModalOpen(true);
+              }}
+              className="flex items-center gap-1.5 px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold transition"
+              title="Clear messy or outdated inventory stock"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Clear All Stock</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={handleAutoRestoreSpmImei}
@@ -655,6 +722,107 @@ export const InventoryManager: React.FC = () => {
         onScanSuccess={(code) => handleAddImeiToList(code)}
         title="Scan Box Barcode to Stock Queue"
       />
+
+      {/* Safe Confirm Clear Inventory Modal */}
+      {isClearModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+          onClick={() => setIsClearModalOpen(false)}
+        >
+          <div
+            className="bg-white rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl border border-slate-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2 text-rose-700 font-bold text-base">
+                <AlertTriangle className="w-5 h-5" />
+                <span>Clear Inventory Stock</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsClearModalOpen(false)}
+                className="p-1 text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-3 bg-rose-50 border border-rose-200 rounded-2xl text-xs text-rose-900 space-y-1">
+              <p className="font-bold">Warning: This permanently removes phones from the Inventory Catalog.</p>
+              <p>Past POS Invoices & Branch Sales records will remain safe and untouched.</p>
+            </div>
+
+            <div className="space-y-2 text-xs">
+              <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 cursor-pointer hover:bg-slate-50">
+                <input
+                  type="radio"
+                  name="clearScope"
+                  checked={clearScope === 'all'}
+                  onChange={() => setClearScope('all')}
+                  className="mt-0.5 text-red-600 focus:ring-red-500"
+                />
+                <div>
+                  <div className="font-bold text-slate-900">
+                    Delete ENTIRE Inventory ({inventoryList.length} total items)
+                  </div>
+                  <div className="text-slate-500">
+                    Removes all {totalStockCount} active + {inventoryList.length - totalStockCount} sold records from inventory.
+                  </div>
+                </div>
+              </label>
+
+              <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 cursor-pointer hover:bg-slate-50">
+                <input
+                  type="radio"
+                  name="clearScope"
+                  checked={clearScope === 'active_only'}
+                  onChange={() => setClearScope('active_only')}
+                  className="mt-0.5 text-red-600 focus:ring-red-500"
+                />
+                <div>
+                  <div className="font-bold text-slate-900">
+                    Delete Active / Unsold Stock Only ({totalStockCount} units)
+                  </div>
+                  <div className="text-slate-500">
+                    Keeps sold history items in inventory catalog.
+                  </div>
+                </div>
+              </label>
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-slate-700 block mb-1">
+                Type <span className="font-mono font-bold text-rose-700">DELETE</span> to confirm:
+              </label>
+              <input
+                type="text"
+                value={clearConfirmText}
+                onChange={(e) => setClearConfirmText(e.target.value)}
+                placeholder="DELETE"
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-mono focus:outline-none focus:ring-2 focus:ring-rose-500"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 text-xs">
+              <button
+                type="button"
+                onClick={() => setIsClearModalOpen(false)}
+                className="px-4 py-2 bg-slate-100 text-slate-700 rounded-xl font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isClearing || clearConfirmText.trim().toUpperCase() !== 'DELETE'}
+                onClick={handleConfirmClearInventory}
+                className="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-bold shadow-md transition disabled:opacity-40"
+              >
+                {isClearing ? 'Deleting...' : 'Confirm & Delete Stock'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
