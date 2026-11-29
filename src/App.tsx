@@ -121,8 +121,8 @@ export const App: React.FC = () => {
             </div>
           </div>
 
-          {/* Second Row: Full-Width Clean Navigation Tabs */}
-          <nav className="flex flex-wrap items-center gap-1.5 py-2">
+          {/* Second Row: Full-Width Clean Navigation Tabs (scroll-friendly on narrow phones) */}
+          <nav className="flex items-center gap-1.5 py-2 overflow-x-auto sm:flex-wrap">
             {navItems.map(item => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
@@ -164,7 +164,7 @@ export const App: React.FC = () => {
       )}
 
       {/* Main Content Area */}
-      <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8">
+      <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-6 lg:p-8 overflow-x-hidden">
         {activeTab === 'pos' && <CashierPos cashierName={currentUser.displayName || 'Cashier'} />}
         {activeTab === 'profit' && <MainProfitDashboard />}
         {activeTab === 'inventory' && <InventoryManager />}

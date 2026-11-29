@@ -28,7 +28,7 @@ import {
   writeBatch
 } from '../../services/firebase';
 import type { InventoryItem, RegisteredShop } from '../../types';
-import { formatLKR, playSound, normalizeShop, normalizeInventory } from '../../utils';
+import { formatLKR, playSound, normalizeShop, normalizeInventory, ADMIN_DELETE_PIN } from '../../utils';
 import { ExcelStockUploader } from './ExcelStockUploader';
 import { StockBatchDrawer } from './StockBatchDrawer';
 import { CameraScannerModal } from '../common/CameraScannerModal';
@@ -291,10 +291,10 @@ export const InventoryManager: React.FC = () => {
     .filter(i => (i.status === 'Available' || i.status === 'Allocated') && i.mrp > 0 && i.mrp < 5000000)
     .reduce((acc, i) => acc + (i.mrp || 0), 0);
 
-  // Batch delete inventory items safely in chunks of 400
+  // Batch delete inventory items safely in chunks of 400 (requires Admin PIN 12343)
   const handleConfirmClearInventory = async () => {
-    if (clearConfirmText.trim().toUpperCase() !== 'DELETE') {
-      alert('Please type DELETE to confirm removing inventory items.');
+    if (clearConfirmText.trim() !== ADMIN_DELETE_PIN) {
+      alert('Incorrect Admin Password! Please enter Admin Password (12343) to delete inventory.');
       return;
     }
 
@@ -794,13 +794,14 @@ export const InventoryManager: React.FC = () => {
 
             <div>
               <label className="text-xs font-semibold text-slate-700 block mb-1">
-                Type <span className="font-mono font-bold text-rose-700">DELETE</span> to confirm:
+                Enter Admin Password to confirm delete *
               </label>
               <input
-                type="text"
+                type="password"
+                inputMode="numeric"
                 value={clearConfirmText}
                 onChange={(e) => setClearConfirmText(e.target.value)}
-                placeholder="DELETE"
+                placeholder="Enter Admin Password"
                 className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-mono focus:outline-none focus:ring-2 focus:ring-rose-500"
               />
             </div>
@@ -815,7 +816,7 @@ export const InventoryManager: React.FC = () => {
               </button>
               <button
                 type="button"
-                disabled={isClearing || clearConfirmText.trim().toUpperCase() !== 'DELETE'}
+                disabled={isClearing || !clearConfirmText.trim()}
                 onClick={handleConfirmClearInventory}
                 className="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-bold shadow-md transition disabled:opacity-40"
               >

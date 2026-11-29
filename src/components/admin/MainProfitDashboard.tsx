@@ -397,9 +397,9 @@ export const MainProfitDashboard: React.FC = () => {
         )}
 
         <div className="border border-slate-200 rounded-2xl overflow-hidden divide-y divide-slate-100 text-xs bg-white/75">
-          <div className="bg-slate-50 p-3 flex items-center justify-between font-bold text-slate-700">
-            <span className="w-32">Invoice & Date</span>
-            <span className="flex-1 px-4">Customer & Device</span>
+          <div className="hidden md:flex bg-slate-50 p-3 items-center justify-between font-bold text-slate-700">
+            <span className="w-32">Invoice &amp; Date</span>
+            <span className="flex-1 px-4">Customer &amp; Device</span>
             <span className="w-36 text-right">Rev / Cost / Profit</span>
             <span className="w-24 text-right print:hidden">Actions</span>
           </div>
@@ -414,8 +414,8 @@ export const MainProfitDashboard: React.FC = () => {
               const profit = s.paymentMethod === 'Dialog Lesi Pay' && buy === 0 ? rev * 0.07 - fee : rev - buy - fee;
 
               return (
-                <div key={s.id} className="p-3 flex items-center justify-between hover:bg-slate-50 transition">
-                  <div className="w-32 space-y-0.5">
+                <div key={s.id} className="p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-2.5 hover:bg-slate-50 transition">
+                  <div className="w-full md:w-32 space-y-0.5">
                     <div className="font-mono font-bold text-red-600">{s.invoiceNumber}</div>
                     <div className="text-[11px] text-slate-500">{s.date} {s.timestamp}</div>
                     <span className="inline-block px-1.5 py-0.5 bg-slate-100 text-slate-700 rounded text-[10px] font-semibold">
@@ -423,16 +423,16 @@ export const MainProfitDashboard: React.FC = () => {
                     </span>
                   </div>
 
-                  <div className="flex-1 px-4 space-y-0.5">
+                  <div className="flex-1 md:px-4 space-y-0.5 min-w-0">
                     <div className="font-bold text-slate-900">{s.customerName}</div>
                     {s.items?.map((it, idx) => (
-                      <div key={idx} className="text-[11px] text-slate-600">
+                      <div key={idx} className="text-[11px] text-slate-600 break-words">
                         <span className="font-semibold">{it.model}</span> &bull; <span className="font-mono">{it.imei}</span>
                       </div>
                     ))}
                   </div>
 
-                  <div className="w-36 text-right space-y-0.5">
+                  <div className="w-full md:w-36 md:text-right space-y-0.5 flex md:block items-center justify-between">
                     <div className="font-bold text-slate-900">{formatLKR(rev)}</div>
                     <div className="text-[10px] text-slate-500">Cost: {formatLKR(buy)}</div>
                     <div className={`text-[11px] font-bold ${profit >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
@@ -440,7 +440,7 @@ export const MainProfitDashboard: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="w-24 flex items-center justify-end gap-1 print:hidden">
+                  <div className="w-full md:w-24 flex items-center justify-end gap-1 print:hidden">
                     <button
                       type="button"
                       onClick={() => openEditModal(s)}

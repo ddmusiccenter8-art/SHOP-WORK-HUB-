@@ -952,9 +952,9 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
 
         {/* Submissions Table */}
         <div className="border border-slate-200 rounded-2xl overflow-hidden divide-y divide-slate-100 text-xs bg-white/70">
-          <div className="bg-slate-50/80 p-3 flex items-center justify-between font-bold text-slate-700">
+          <div className="hidden md:flex bg-slate-50/80 p-3 items-center justify-between font-bold text-slate-700">
             <span className="w-32">Dates</span>
-            <span className="flex-1 px-4">Customer & Phone</span>
+            <span className="flex-1 px-4">Customer &amp; Phone</span>
             <span className="w-48">Financials</span>
             <span className="w-32 text-center">Status</span>
             <span className="w-28 text-right">Action</span>
@@ -991,16 +991,16 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
                     setBranchVerifyTarget({ sale, expectedSettlement: effectiveSettlement });
                   }
                 }}
-                className={`p-3.5 flex items-center justify-between hover:bg-slate-50 transition ${
+                className={`p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-2.5 hover:bg-slate-50 transition ${
                   sale.status === 'paid' || sale.hasReceiptPhoto || sale.settlementReference ? 'cursor-pointer' : ''
                 }`}
               >
-                <div className="w-32 space-y-0.5">
+                <div className="w-full md:w-32 space-y-0.5">
                   <div className="font-semibold text-slate-900">{sale.originalDate || '-'}</div>
                   <div className="text-[10px] text-slate-400">Entry: {formatDateTime(sale.systemDate)}</div>
                 </div>
 
-                <div className="flex-1 px-4 space-y-0.5">
+                <div className="flex-1 md:px-4 space-y-0.5 min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="font-bold text-slate-900">{sale.customerName}</span>
                     {isCash ? (
@@ -1022,14 +1022,14 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
                       </span>
                     )}
                   </div>
-                  <div className="text-slate-500 font-mono text-[11px]">
+                  <div className="text-slate-500 font-mono text-[11px] break-all">
                     NIC: {sale.customerNic || '-'} &bull; Tel: {sale.customerPhone || '-'}
                   </div>
-                  <div className="text-[11px] font-semibold text-slate-700">
+                  <div className="text-[11px] font-semibold text-slate-700 break-words">
                     {sale.model} &bull; <span className="font-mono text-slate-500">IMEI: {sale.imei}</span>
                   </div>
                   {sale.settlementReference && (
-                    <div className="text-[10px] text-blue-700 font-medium truncate max-w-md">
+                    <div className="text-[10px] text-blue-700 font-medium truncate">
                       HQ Ref: {sale.settlementReference}
                     </div>
                   )}
@@ -1041,7 +1041,7 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
                   )}
                 </div>
 
-                <div className="w-48 space-y-0.5">
+                <div className="w-full md:w-48 space-y-0.5">
                   <div className="font-bold text-slate-900">MRP: {formatLKR(sale.mrp)}</div>
                   {isCash ? (
                     <>
@@ -1076,7 +1076,7 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
                   )}
                 </div>
 
-                <div className="w-32 text-center space-y-0.5">
+                <div className="flex md:block items-center justify-between w-full md:w-32 md:text-center space-y-0.5 pt-1 md:pt-0 border-t md:border-t-0 border-slate-100">
                   <span className={`inline-block px-2.5 py-1 rounded-full text-[10px] font-bold ${
                     sale.workflowStage === 'payment_sent'
                       ? 'bg-blue-100 text-blue-800 border border-blue-200'
@@ -1101,7 +1101,7 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
                   )}
                 </div>
 
-                <div className="w-28 text-right space-y-1" onClick={(e) => e.stopPropagation()}>
+                <div className="w-full md:w-28 text-right space-y-1" onClick={(e) => e.stopPropagation()}>
                   {sale.workflowStage === 'payment_sent' ? (
                     <button
                       type="button"

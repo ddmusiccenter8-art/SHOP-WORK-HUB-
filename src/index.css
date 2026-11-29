@@ -20,6 +20,11 @@
     font-family: 'Inter', 'Noto Sans Sinhala', system-ui, -apple-system, sans-serif;
   }
 
+  html, body {
+    overflow-x: hidden;
+    max-width: 100%;
+  }
+
   body {
     background: linear-gradient(135deg, #e2e8f0 0%, #f1f5f9 40%, #e0e7ff 75%, #fce7f3 100%);
     background-attachment: fixed;

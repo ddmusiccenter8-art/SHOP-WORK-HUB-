@@ -440,10 +440,10 @@ export const AdminSubmissionsManager: React.FC = () => {
         </div>
 
         <div className="border border-slate-200 rounded-2xl overflow-hidden divide-y divide-slate-100 text-xs bg-white/70">
-          <div className="bg-slate-50 p-3 flex items-center justify-between font-bold text-slate-700">
-            <span className="w-36">Shop & Dates</span>
-            <span className="flex-1 px-4">Customer & Phone Details</span>
-            <span className="w-52">Device & Settlement</span>
+          <div className="hidden md:flex bg-slate-50 p-3 items-center justify-between font-bold text-slate-700">
+            <span className="w-36">Shop &amp; Dates</span>
+            <span className="flex-1 px-4">Customer &amp; Phone Details</span>
+            <span className="w-52">Device &amp; Settlement</span>
             <span className="w-32 text-center">Status</span>
             <span className="w-40 text-right">Head Office Actions</span>
           </div>
@@ -477,10 +477,10 @@ export const AdminSubmissionsManager: React.FC = () => {
               <div
                 key={sale.id}
                 onClick={() => setActiveSettlementTarget({ sale, expectedSettlement: effectiveSettlement })}
-                className="p-3 flex items-center justify-between hover:bg-slate-50 transition cursor-pointer"
+                className="p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-2.5 hover:bg-slate-50 transition cursor-pointer"
                 title="Click to open settlement slip / details"
               >
-                <div className="w-36 space-y-0.5">
+                <div className="w-full md:w-36 space-y-0.5 min-w-0">
                   <div className="font-bold text-slate-900 truncate" title={sale.shopName}>
                     {sale.shopName}
                   </div>
@@ -488,7 +488,7 @@ export const AdminSubmissionsManager: React.FC = () => {
                   <div className="text-[10px] text-slate-400">Entry: {formatDateTime(sale.systemDate)}</div>
                 </div>
 
-                <div className="flex-1 px-4 space-y-0.5">
+                <div className="flex-1 md:px-4 space-y-0.5 min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="font-bold text-slate-900">{sale.customerName}</span>
                     {isCash ? (
@@ -510,11 +510,11 @@ export const AdminSubmissionsManager: React.FC = () => {
                       </span>
                     )}
                   </div>
-                  <div className="text-slate-500 font-mono text-[11px]">
+                  <div className="text-slate-500 font-mono text-[11px] break-all">
                     NIC: {sale.customerNic || '-'} &bull; Tel: {sale.customerPhone || '-'}
                   </div>
                   {sale.settlementReference && (
-                    <div className="text-[10px] text-blue-700 font-medium truncate max-w-md">
+                    <div className="text-[10px] text-blue-700 font-medium truncate">
                       Ref: {sale.settlementReference}
                     </div>
                   )}
@@ -525,9 +525,9 @@ export const AdminSubmissionsManager: React.FC = () => {
                   )}
                 </div>
 
-                <div className="w-52 space-y-0.5">
+                <div className="w-full md:w-52 space-y-0.5 min-w-0">
                   <div className="font-bold text-slate-900 truncate" title={sale.model}>{sale.model}</div>
-                  <div className="text-slate-500 font-mono text-[11px]">IMEI: {sale.imei}</div>
+                  <div className="text-slate-500 font-mono text-[11px] truncate">IMEI: {sale.imei}</div>
                   <div className="text-[11px]">
                     <span className="font-semibold text-slate-800">MRP: {formatLKR(sale.mrp)}</span>{' '}
                     <span className="text-[10px] text-slate-400">({sale.loanType})</span>
@@ -549,7 +549,7 @@ export const AdminSubmissionsManager: React.FC = () => {
                   )}
                 </div>
 
-                <div className="w-32 text-center space-y-0.5">
+                <div className="flex md:block items-center justify-between w-full md:w-32 md:text-center space-y-0.5 pt-1 md:pt-0 border-t md:border-t-0 border-slate-100">
                   <span className={`inline-block px-2.5 py-1 rounded-full text-[10px] font-bold ${
                     sale.workflowStage === 'payment_sent'
                       ? 'bg-blue-100 text-blue-800 border border-blue-200'
@@ -574,7 +574,7 @@ export const AdminSubmissionsManager: React.FC = () => {
                   )}
                 </div>
 
-                <div className="w-40 flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+                <div className="w-full md:w-40 flex flex-wrap items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
                   {sale.status === 'pending' && (
                     <>
                       {hasMismatch && (

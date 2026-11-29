@@ -44,10 +44,10 @@ function toIsoDateTime(val: unknown, fallbackDate?: string): string {
 export const DEFAULT_HO_PROFIT_PERCENT = 4;
 export const DEFAULT_SHOP_OWN_HO_CUT_PERCENT = 4;
 export const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
+export const ADMIN_DELETE_PIN = '12343';
 
 /**
  * Returns true if a transaction belongs to the current calendar month OR the last `recentDays` days.
- * Used to protect recent / current-month documents when resetting legacy pre-month totals.
  */
 export function isWithinCurrentMonthOrRecent(
   dateStr?: string,
@@ -78,14 +78,34 @@ export function isWithinCurrentMonthOrRecent(
 }
 
 /**
- * Extracts and validates a 15-digit numeric IMEI barcode (rejecting alphanumeric serial numbers and 12/13-digit EAN/UPC codes).
+ * Checks 15-digit GSMA IMEI Luhn checksum.
  */
-export function extractValidImei1(raw: string): string | null {
-  const cleaned = String(raw || '').trim().replace(/^IMEI[:\s-]*/i, '');
-  if (/^\d{15}$/.test(cleaned)) {
-    return cleaned;
+export function passesImeiLuhn(imei15: string): boolean {
+  if (!/^\d{15}$/.test(imei15)) return false;
+  let sum = 0;
+  for (let i = 0; i < 15; i++) {
+    let digit = imei15.charCodeAt(i) - 48;
+    if (i % 2 === 1) {
+      digit *= 2;
+      if (digit > 9) digit -= 9;
+    }
+    sum += digit;
   }
-  return null;
+  return sum % 10 === 0;
+}
+
+/**
+ * Extracts and validates a 15-digit numeric IMEI 1 barcode (rejecting alphanumeric serial numbers and EAN/UPC codes).
+ */
+export function extractValidImei1(raw: string, requireLuhn = true): string | null {
+  const cleaned = String(raw || '').trim().replace(/^IMEI[:\s-]*/i, '');
+  if (!/^\d{15}$/.test(cleaned)) {
+    return null;
+  }
+  if (requireLuhn && !passesImeiLuhn(cleaned)) {
+    return null;
+  }
+  return cleaned;
 }
 
 export interface CompressedReceiptResult {
