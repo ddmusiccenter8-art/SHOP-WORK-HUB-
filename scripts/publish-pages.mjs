@@ -24,6 +24,11 @@ if (fs.existsSync(distManifest)) {
   fs.copyFileSync(distManifest, path.join(rootDir, 'manifest.json'));
 }
 
+const distSw = path.join(distDir, 'sw.js');
+if (fs.existsSync(distSw)) {
+  fs.copyFileSync(distSw, path.join(rootDir, 'sw.js'));
+}
+
 const rootAssetsDir = path.join(rootDir, 'assets');
 const distAssetsDir = path.join(distDir, 'assets');
 if (fs.existsSync(rootAssetsDir)) {

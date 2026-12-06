@@ -22,9 +22,22 @@ function devEntryRewrite(): Plugin {
   };
 }
 
+// Keep PWA manifest and icon paths relative to app root in production build without Vite hashing them into assets/
+function pwaRelativePaths(): Plugin {
+  return {
+    name: 'pwa-relative-paths',
+    transformIndexHtml(html, ctx) {
+      if (!ctx.bundle) return html;
+      return html
+        .replace(/href="\/manifest\.json"/g, 'href="./manifest.json"')
+        .replace(/href="\/icon-192\.png"/g, 'href="./icon-192.png"');
+    },
+  };
+}
+
 export default defineConfig({
   base: './',
-  plugins: [react(), devEntryRewrite()],
+  plugins: [react(), devEntryRewrite(), pwaRelativePaths()],
   build: {
     rollupOptions: {
       input: path.resolve(__dirname, 'app.html'),
