@@ -50,9 +50,17 @@ export interface SaleSubmission {
   cashSalePrice?: number;
   shopCommission?: number;
   headOfficeDue?: number;
-  stockSource?: 'HO' | 'Head Office' | 'Shop' | string;
+  /** 'HO' = our stock, 'Shop' = the shop's own stock, 'Company' = supplied by the finance company (Lesi Pay) */
+  stockSource?: 'HO' | 'Head Office' | 'Shop' | 'Company' | string;
+  /** Commission (LKR) typed in by Head Office; replaces the % calculation when set */
+  manualCommission?: number;
+  /** % of MRP the finance company pays us on a phone it supplied, saved at the time of sale */
+  companyCommissionPercent?: number;
+  /** Person at the branch / partner shop who entered the sale */
+  enteredBy?: string;
   staffName?: string;
   staffFee?: number;
+  staffFeeSet?: boolean;
   staffPaid?: boolean;
   staffPaidAt?: string;
   status: 'pending' | 'paid' | 'rejected' | 'correction_requested';
@@ -95,6 +103,12 @@ export interface RegisteredShop {
   profitPercentage: number;
   shopOwnPercent?: number;
   hoPercent?: number;
+  /** Partner's % on phones supplied by the finance company (Lesi Pay) */
+  lesiPercent?: number;
+  /** 'own' = our own branch, never earns commission. 'partner' = a friend's / outside shop. */
+  ownership: 'own' | 'partner';
+  /** False until Head Office has chosen the shop type */
+  ownershipSet: boolean;
   loanCommission: number;
   rateRuleVersion?: string;
   role?: 'shop' | 'headoffice_cashier' | string;
@@ -115,6 +129,8 @@ export interface MainShopSaleItem {
   finalPrice: number;
   warranty?: string;
   inventoryDocId?: string;
+  companySupplied?: boolean;
+  commissionPercent?: number;
 }
 
 export interface MainShopSale {
@@ -138,8 +154,10 @@ export interface MainShopSale {
   warranty?: string;
   companySupplied?: boolean;
   isNonInventory?: boolean;
+  leaseFee?: number;
   staffName?: string;
   staffFee?: number;
+  staffFeeSet?: boolean;
   staffPaid?: boolean;
   staffPaidAt?: string;
   nicClearStatus?: string;

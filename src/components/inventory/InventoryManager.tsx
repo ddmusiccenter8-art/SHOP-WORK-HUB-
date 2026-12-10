@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
+import { useT } from '../../i18n';
 import { 
   Package, 
   Plus, 
@@ -9,26 +10,18 @@ import {
   CheckCircle2, 
   AlertTriangle, 
   Camera, 
-  RotateCcw,
   Sparkles,
   Download,
-  Trash2,
-  X
+  Trash2
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
-import { 
-  db, 
-  collection, 
-  doc,
-  onSnapshot, 
-  query, 
-  addDoc, 
-  getDocs, 
-  where,
-  writeBatch
-} from '../../services/firebase';
-import type { InventoryItem, RegisteredShop } from '../../types';
-import { formatLKR, playSound, normalizeShop, normalizeInventory, ADMIN_DELETE_PIN } from '../../utils';
+import { db, collection, doc, writeBatch } from '../../services/firebase';
+import { useInventory, useShops } from '../../services/liveData';
+import type { InventoryItem } from '../../types';
+import { formatLKR, isSoldStatus, passesImeiLuhn, playSound } from '../../utils';
+import { localDateStr } from '../../utils/dates';
+import { DangerDeleteModal } from '../common/DangerDeleteModal';
+import { StatCard } from '../common/StatCard';
 import { ExcelStockUploader } from './ExcelStockUploader';
 import { StockBatchDrawer } from './StockBatchDrawer';
 import { CameraScannerModal } from '../common/CameraScannerModal';
@@ -48,15 +41,17 @@ interface GroupedStock {
 }
 
 export const InventoryManager: React.FC = () => {
-  const [inventoryList, setInventoryList] = useState<InventoryItem[]>([]);
-  const [shops, setShops] = useState<RegisteredShop[]>([]);
+  const t = useT();
+  const inventoryList = useInventory();
+  const allShops = useShops();
+  const shops = useMemo(() => allShops.filter((s) => s.status !== 'inactive' && !s.isCashier), [allShops]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedBrand, setSelectedBrand] = useState('all');
 
   // Modals
   const [isExcelOpen, setIsExcelOpen] = useState(false);
   const [isScannerOpen, setIsScannerOpen] = useState(false);
-  const [activeGroup, setActiveGroup] = useState<GroupedStock | null>(null);
+  const [activeGroupKey, setActiveGroupKey] = useState<string | null>(null);
 
   // Add Stock Form State
   const [showAddForm, setShowAddForm] = useState(false);
@@ -72,39 +67,7 @@ export const InventoryManager: React.FC = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
   const [isClearModalOpen, setIsClearModalOpen] = useState(false);
-  const [clearScope, setClearScope] = useState<'active_only' | 'all'>('all');
-  const [clearConfirmText, setClearConfirmText] = useState('');
-  const [isClearing, setIsClearing] = useState(false);
-
-  // Listen to Inventory (fetch all without orderBy('createdAt') so legacy docs with timestamp also load)
-  useEffect(() => {
-    const q = query(collection(db, 'inventory'));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const items: InventoryItem[] = [];
-      snapshot.forEach(d => items.push(normalizeInventory(d.id, d.data() as Record<string, unknown>)));
-      items.sort((a, b) => b.timestampMs - a.timestampMs);
-      setInventoryList(items);
-    }, (err) => {
-      console.warn("Inventory listener warning:", err.message);
-    });
-    return () => unsubscribe();
-  }, []);
-
-  // Listen to Registered Shops
-  useEffect(() => {
-    const q = query(collection(db, 'registered_shops'));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const shopItems: RegisteredShop[] = [];
-      snapshot.forEach(d => {
-        const s = normalizeShop(d.id, d.data() as Record<string, unknown>);
-        if (s.status !== 'inactive') shopItems.push(s);
-      });
-      setShops(shopItems);
-    }, (err) => {
-      console.warn("Inventory shops listener warning:", err.message);
-    });
-    return () => unsubscribe();
-  }, []);
+  const [clearScope, setClearScope] = useState<'active_only' | 'all'>('active_only');
 
   // Group Inventory by Model & Storage
   const groupedStock = useMemo(() => {
@@ -135,7 +98,7 @@ export const InventoryManager: React.FC = () => {
       g.totalUnits++;
       if (item.status === 'Available') g.availableUnits++;
       else if (item.status === 'Allocated') g.allocatedUnits++;
-      else if (item.status === 'Sold' || item.status === 'Loan Sold' || item.status === 'Cash Sold') g.soldUnits++;
+      else if (isSoldStatus(item.status)) g.soldUnits++;
 
       if (item.mrp < g.minMrp) g.minMrp = item.mrp;
       if (item.mrp > g.maxMrp) g.maxMrp = item.mrp;
@@ -144,6 +107,9 @@ export const InventoryManager: React.FC = () => {
 
     return Array.from(map.values());
   }, [inventoryList]);
+
+  // Read from live data, so the open panel updates after a transfer or price change
+  const activeGroup = groupedStock.find((g) => g.key === activeGroupKey) || null;
 
   // Unique Brands for filtering
   const brands = useMemo(() => {
@@ -171,9 +137,15 @@ export const InventoryManager: React.FC = () => {
     const toAdd = (newImei || imeiInput).trim();
     if (!toAdd) return;
     if (imeiList.includes(toAdd)) {
-      alert('IMEI already in current list.');
+      alert(t('This IMEI is already in the list.'));
       return;
     }
+    if (inventoryList.some((i) => i.imei === toAdd || i.imei2 === toAdd)) {
+      playSound('error');
+      alert(t('IMEI {0} is already in stock records.', toAdd));
+      return;
+    }
+    if (!passesImeiLuhn(toAdd) && !window.confirm(t('{0} does not look like a correct 15-digit IMEI. Add it anyway?', toAdd))) return;
     setImeiList(prev => [...prev, toAdd]);
     setImeiInput('');
     playSound('beep');
@@ -183,12 +155,18 @@ export const InventoryManager: React.FC = () => {
   const handleSaveStock = async (e: React.FormEvent) => {
     e.preventDefault();
     if (imeiList.length === 0 && !imeiInput.trim()) {
-      alert('Please enter at least one IMEI number.');
+      alert(t('Please enter at least one IMEI number.'));
       return;
     }
     const finalImeis = [...imeiList];
     if (imeiInput.trim() && !finalImeis.includes(imeiInput.trim())) {
       finalImeis.push(imeiInput.trim());
+    }
+
+    const duplicate = finalImeis.find((im) => inventoryList.some((i) => i.imei === im || i.imei2 === im));
+    if (duplicate) {
+      alert(t('IMEI {0} is already in stock records.', duplicate));
+      return;
     }
 
     setIsSaving(true);
@@ -197,66 +175,40 @@ export const InventoryManager: React.FC = () => {
     try {
       const now = new Date().toISOString();
       const nowMs = Date.now();
-      for (const im of finalImeis) {
-        const cleanBrand = brand.trim() || 'Generic';
-        await addDoc(collection(db, 'inventory'), {
-          brand: cleanBrand,
-          category: cleanBrand,
-          model: model.trim(),
-          storage: storage.trim(),
-          color: color.trim() || '',
-          imei: im.trim(),
-          buyPrice: buyPrice || 0,
-          mrp: mrp || buyPrice || 0,
-          status: 'Available',
-          shop: 'Head Office',
-          currentLocation: 'Head Office',
-          batchName: batchName || 'Retail Stock',
-          timestamp: nowMs,
-          createdAt: now,
+      const cleanBrand = brand.trim() || 'Generic';
+      for (let i = 0; i < finalImeis.length; i += 400) {
+        const batch = writeBatch(db);
+        finalImeis.slice(i, i + 400).forEach((im) => {
+          batch.set(doc(collection(db, 'inventory')), {
+            brand: cleanBrand,
+            category: cleanBrand,
+            model: model.trim(),
+            storage: storage.trim(),
+            color: color.trim() || '',
+            imei: im,
+            buyPrice: buyPrice || 0,
+            mrp: mrp || buyPrice || 0,
+            status: 'Available',
+            shop: 'Head Office',
+            currentLocation: 'Head Office',
+            batchName: batchName || 'Retail Stock',
+            timestamp: nowMs,
+            createdAt: now,
+          });
         });
+        await batch.commit();
       }
 
       playSound('success');
-      setStatusMsg({ text: `Successfully added ${finalImeis.length} devices to Head Office inventory!`, type: 'success' });
+      setStatusMsg({ text: t('{0} phones added to stock.', finalImeis.length), type: 'success' });
       setImeiList([]);
       setImeiInput('');
       setShowAddForm(false);
       setTimeout(() => setStatusMsg(null), 4000);
     } catch (err: unknown) {
-      setStatusMsg({ text: 'Error saving stock: ' + (err instanceof Error ? err.message : String(err)), type: 'error' });
+      setStatusMsg({ text: t('Could not save: {0}', err instanceof Error ? err.message : String(err)), type: 'error' });
     } finally {
       setIsSaving(false);
-    }
-  };
-
-  // Auto-Restore SPM IMEI Helper (Special safety routine from commit history)
-  const handleAutoRestoreSpmImei = async () => {
-    const targetImei = '867555082089520';
-    try {
-      const q = query(collection(db, 'inventory'), where('imei', '==', targetImei));
-      const snap = await getDocs(q);
-      if (snap.empty) {
-        await addDoc(collection(db, 'inventory'), {
-          brand: 'VIVO',
-          model: 'VIVO Y05',
-          storage: '64GB',
-          color: 'Black',
-          imei: targetImei,
-          buyPrice: 32000,
-          mrp: 38000,
-          status: 'Available',
-          currentLocation: 'SPM Solutions',
-          batchName: 'Auto Restored',
-          createdAt: new Date().toISOString()
-        });
-        alert(`IMEI ${targetImei} (VIVO Y05) added to SPM Solutions as Available stock!`);
-      } else {
-        alert(`IMEI ${targetImei} is already verified in inventory.`);
-      }
-      playSound('success');
-    } catch (err) {
-      alert('Error verifying SPM IMEI: ' + String(err));
     }
   };
 
@@ -279,109 +231,45 @@ export const InventoryManager: React.FC = () => {
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Inventory');
-    XLSX.writeFile(wb, `Methmi_Inventory_${new Date().toISOString().split('T')[0]}.xlsx`);
+    XLSX.writeFile(wb, `Methmi_Inventory_${localDateStr()}.xlsx`);
     playSound('success');
   };
 
   // KPI calculations (ignore corrupted >5M IMEI-in-MRP entries so Retail Value never overflows)
   const totalStockCount = inventoryList.filter(i => i.status === 'Available' || i.status === 'Allocated').length;
-  const inHeadOfficeCount = inventoryList.filter(i => i.status === 'Available' && i.currentLocation === 'Head Office').length;
+  const inHeadOfficeCount = inventoryList.filter(i => i.status === 'Available' && ['head office', 'main shop', 'main'].includes(i.currentLocation.toLowerCase())).length;
   const inBranchesCount = inventoryList.filter(i => i.status === 'Allocated').length;
   const totalStockValue = inventoryList
     .filter(i => (i.status === 'Available' || i.status === 'Allocated') && i.mrp > 0 && i.mrp < 5000000)
     .reduce((acc, i) => acc + (i.mrp || 0), 0);
 
-  // Batch delete inventory items safely in chunks of 400 (requires Admin PIN 12343)
+  const costMissingCount = inventoryList.filter((i) => !isSoldStatus(i.status) && !(i.buyPrice > 0)).length;
+
+  const clearTargets = clearScope === 'active_only' ? inventoryList.filter((i) => !isSoldStatus(i.status)) : inventoryList;
+
   const handleConfirmClearInventory = async () => {
-    if (clearConfirmText.trim() !== ADMIN_DELETE_PIN) {
-      alert('Incorrect Admin Password! Please enter Admin Password (12343) to delete inventory.');
-      return;
+    for (let i = 0; i < clearTargets.length; i += 400) {
+      const batch = writeBatch(db);
+      clearTargets.slice(i, i + 400).forEach((item) => batch.delete(doc(db, 'inventory', item.id)));
+      await batch.commit();
     }
-
-    const targets =
-      clearScope === 'active_only'
-        ? inventoryList.filter(i => i.status === 'Available' || i.status === 'Allocated')
-        : inventoryList;
-
-    if (targets.length === 0) {
-      setIsClearModalOpen(false);
-      return;
-    }
-
-    setIsClearing(true);
-    try {
-      const chunkSize = 400;
-      for (let i = 0; i < targets.length; i += chunkSize) {
-        const chunk = targets.slice(i, i + chunkSize);
-        const batch = writeBatch(db);
-        chunk.forEach(item => {
-          batch.delete(doc(db, 'inventory', item.id));
-        });
-        await batch.commit();
-      }
-      playSound('success');
-      setStatusMsg({
-        text: `Cleared ${targets.length} inventory item(s). You can now upload clean stock!`,
-        type: 'success',
-      });
-      setIsClearModalOpen(false);
-      setClearConfirmText('');
-    } catch (err: unknown) {
-      setStatusMsg({
-        text: 'Error clearing inventory: ' + (err instanceof Error ? err.message : String(err)),
-        type: 'error',
-      });
-    } finally {
-      setIsClearing(false);
-    }
+    setStatusMsg({ text: t('{0} stock records deleted.', clearTargets.length), type: 'success' });
   };
 
   return (
     <div className="space-y-6">
       {/* KPI Overview */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="glass-panel p-4 rounded-2xl flex items-center gap-3 overflow-hidden">
-          <div className="w-12 h-12 bg-red-100 text-red-600 rounded-xl flex items-center justify-center font-bold shrink-0">
-            <Package className="w-6 h-6" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="text-xs font-semibold text-slate-500 uppercase truncate">Total Active Stock</div>
-            <div className="text-2xl font-bold text-slate-900 truncate">{totalStockCount} <span className="text-xs font-normal text-slate-500">Units</span></div>
-          </div>
-        </div>
-
-        <div className="glass-panel p-4 rounded-2xl flex items-center gap-3 overflow-hidden">
-          <div className="w-12 h-12 bg-blue-100 text-blue-600 rounded-xl flex items-center justify-center font-bold shrink-0">
-            <Building2 className="w-6 h-6" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="text-xs font-semibold text-slate-500 uppercase truncate">Head Office Shelf</div>
-            <div className="text-2xl font-bold text-blue-800 truncate">{inHeadOfficeCount} <span className="text-xs font-normal text-slate-500">Units</span></div>
-          </div>
-        </div>
-
-        <div className="glass-panel p-4 rounded-2xl flex items-center gap-3 overflow-hidden">
-          <div className="w-12 h-12 bg-amber-100 text-amber-600 rounded-xl flex items-center justify-center font-bold shrink-0">
-            <Smartphone className="w-6 h-6" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="text-xs font-semibold text-slate-500 uppercase truncate">Allocated in Branches</div>
-            <div className="text-2xl font-bold text-amber-800 truncate">{inBranchesCount} <span className="text-xs font-normal text-slate-500">Units</span></div>
-          </div>
-        </div>
-
-        <div className="glass-panel p-4 rounded-2xl flex items-center gap-3 overflow-hidden">
-          <div className="w-12 h-12 bg-emerald-100 text-emerald-600 rounded-xl flex items-center justify-center font-bold shrink-0">
-            <Sparkles className="w-6 h-6" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="text-xs font-semibold text-slate-500 uppercase truncate">Total Retail Value</div>
-            <div className="text-lg font-bold text-emerald-700 truncate" title={formatLKR(totalStockValue)}>
-              {formatLKR(totalStockValue)}
-            </div>
-          </div>
-        </div>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <StatCard icon={Package} label={t('Phones in stock')} value={totalStockCount} tone="info" />
+        <StatCard icon={Building2} label={t('In the main shop')} value={inHeadOfficeCount} />
+        <StatCard icon={Smartphone} label={t('In branches and shops')} value={inBranchesCount} />
+        <StatCard icon={Sparkles} label={t('Value at selling price')} value={formatLKR(totalStockValue)} tone="good" />
       </div>
+
+      {costMissingCount > 0 && (
+        <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900">
+          {t('{0} phones in stock have no cost price, so their profit cannot be counted when sold. Open the model and press Edit prices.', costMissingCount)}</div>
+      )}
 
       {statusMsg && (
         <div className={`p-4 rounded-xl flex items-center gap-2 text-sm ${
@@ -402,7 +290,7 @@ export const InventoryManager: React.FC = () => {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search phone model, storage, or IMEI..."
+              placeholder={t('Search model or IMEI')}
               className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-500"
             />
           </div>
@@ -412,7 +300,7 @@ export const InventoryManager: React.FC = () => {
             onChange={(e) => setSelectedBrand(e.target.value)}
             className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-red-500"
           >
-            <option value="all">All Brands</option>
+            <option value="all">{t('All brands')}</option>
             {brands.map(b => (
               <option key={b} value={b}>{b}</option>
             ))}
@@ -421,38 +309,13 @@ export const InventoryManager: React.FC = () => {
 
         {/* Action Buttons */}
         <div className="flex flex-wrap items-center gap-2">
-          {inventoryList.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                setClearConfirmText('');
-                setIsClearModalOpen(true);
-              }}
-              className="flex items-center gap-1.5 px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold transition"
-              title="Clear messy or outdated inventory stock"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Clear All Stock</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={handleAutoRestoreSpmImei}
-            className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition"
-            title="Auto-Restore SPM Solutions IMEI Routine"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Verify SPM IMEI</span>
-          </button>
-
           <button
             type="button"
             onClick={handleExportExcel}
             className="flex items-center gap-1.5 px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition shadow-sm"
-            title="Export All Stock to Excel"
           >
             <Download className="w-4 h-4" />
-            <span>Export Excel</span>
+            <span>{t('Save as Excel')}</span>
           </button>
 
           <button
@@ -461,7 +324,7 @@ export const InventoryManager: React.FC = () => {
             className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition shadow-sm"
           >
             <Upload className="w-4 h-4" />
-            <span>Excel / GRN Upload</span>
+            <span>{t('Add from Excel')}</span>
           </button>
 
           <button
@@ -470,7 +333,7 @@ export const InventoryManager: React.FC = () => {
             className="flex items-center gap-1.5 px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold transition shadow-sm"
           >
             <Plus className="w-4 h-4" />
-            <span>{showAddForm ? 'Close Form' : 'Add New Stock'}</span>
+            <span>{showAddForm ? t('Close form') : t('Add stock')}</span>
           </button>
         </div>
       </div>
@@ -481,14 +344,13 @@ export const InventoryManager: React.FC = () => {
           <div className="flex items-center justify-between border-b border-slate-200 pb-2">
             <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
               <Plus className="w-4 h-4 text-red-600" />
-              <span>Add New Mobile Devices to Inventory</span>
+              <span>{t('Add phones to stock')}</span>
             </h3>
-            <span className="text-xs text-slate-500">Supports single or multi-IMEI entry</span>
           </div>
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <div>
-              <label className="text-xs font-semibold text-slate-600 block mb-1">Brand *</label>
+              <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Brand *')}</label>
               <input
                 type="text"
                 required
@@ -500,7 +362,7 @@ export const InventoryManager: React.FC = () => {
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-slate-600 block mb-1">Model Name *</label>
+              <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Model *')}</label>
               <input
                 type="text"
                 required
@@ -512,7 +374,7 @@ export const InventoryManager: React.FC = () => {
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-slate-600 block mb-1">Storage / RAM</label>
+              <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Storage')}</label>
               <input
                 type="text"
                 value={storage}
@@ -523,7 +385,7 @@ export const InventoryManager: React.FC = () => {
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-slate-600 block mb-1">Color</label>
+              <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Color')}</label>
               <input
                 type="text"
                 value={color}
@@ -536,7 +398,7 @@ export const InventoryManager: React.FC = () => {
 
           <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
             <div>
-              <label className="text-xs font-semibold text-slate-600 block mb-1">Cost / Buy Price (LKR)</label>
+              <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Cost price')}</label>
               <input
                 type="number"
                 value={buyPrice || ''}
@@ -547,7 +409,7 @@ export const InventoryManager: React.FC = () => {
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-slate-600 block mb-1">Selling MRP (LKR) *</label>
+              <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Price (MRP) *')}</label>
               <input
                 type="number"
                 required
@@ -559,7 +421,7 @@ export const InventoryManager: React.FC = () => {
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-slate-600 block mb-1">Batch / Invoice Name</label>
+              <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Batch name')}</label>
               <input
                 type="text"
                 value={batchName}
@@ -572,9 +434,7 @@ export const InventoryManager: React.FC = () => {
 
           {/* IMEI Collector */}
           <div className="space-y-2 pt-1">
-            <label className="text-xs font-bold text-slate-700 block">
-              IMEI Numbers ({imeiList.length} in queue)
-            </label>
+            <label className="text-xs font-bold text-slate-700 block">{t('IMEI numbers ({0} added)', imeiList.length)}</label>
             <div className="flex gap-2">
               <input
                 type="text"
@@ -586,21 +446,19 @@ export const InventoryManager: React.FC = () => {
                     handleAddImeiToList();
                   }
                 }}
-                placeholder="Scan or type IMEI (Press Enter to add to queue)..."
+                placeholder={t('Scan or type the IMEI, then press Enter')}
                 className="flex-1 px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-mono"
               />
               <button
                 type="button"
                 onClick={() => handleAddImeiToList()}
                 className="px-4 py-2 bg-slate-900 text-white rounded-xl text-xs font-bold"
-              >
-                + Add
-              </button>
+              >{t('+ Add')}</button>
               <button
                 type="button"
                 onClick={() => setIsScannerOpen(true)}
                 className="px-3 py-2 bg-slate-100 hover:bg-slate-200 rounded-xl text-slate-700"
-                title="Scan Box Barcode"
+                title={t('Scan with camera')}
               >
                 <Camera className="w-4 h-4" />
               </button>
@@ -636,15 +494,13 @@ export const InventoryManager: React.FC = () => {
                 setShowAddForm(false);
               }}
               className="px-4 py-2 bg-slate-100 text-slate-700 rounded-xl text-xs font-semibold"
-            >
-              Cancel
-            </button>
+            >{t('Cancel')}</button>
             <button
               type="submit"
               disabled={isSaving}
               className="px-6 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold shadow-md transition disabled:opacity-50"
             >
-              {isSaving ? 'Saving...' : 'Save Stock to Inventory'}
+              {isSaving ? t('Saving...') : t('Save stock')}
             </button>
           </div>
         </form>
@@ -653,14 +509,12 @@ export const InventoryManager: React.FC = () => {
       {/* Grouped Stock Catalog Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {filteredGroups.length === 0 ? (
-          <div className="col-span-full text-center py-16 text-slate-400 glass-panel rounded-3xl">
-            No stock models found. Add stock or import an Excel file.
-          </div>
+          <div className="col-span-full text-center py-16 text-slate-400 glass-panel rounded-3xl">{t('No phones found. Add stock, or upload an Excel file.')}</div>
         ) : (
           filteredGroups.map(group => (
             <div
               key={group.key}
-              onClick={() => setActiveGroup(group)}
+              onClick={() => setActiveGroupKey(group.key)}
               className="glass-card p-5 rounded-2xl hover:shadow-lg hover:border-red-300 transition cursor-pointer space-y-3 relative group"
             >
               <div className="flex items-start justify-between">
@@ -669,11 +523,11 @@ export const InventoryManager: React.FC = () => {
                     {group.brand}
                   </span>
                   <h3 className="text-base font-bold text-slate-900 mt-1">{group.model}</h3>
-                  <div className="text-xs text-slate-500 font-medium">Storage: {group.storage}</div>
+                  <div className="text-xs text-slate-500 font-medium">{t('Storage: {0}', group.storage)}</div>
                 </div>
 
                 <div className="text-right">
-                  <div className="text-xs text-slate-400">Retail MRP</div>
+                  <div className="text-xs text-slate-400">{t('Price (MRP)')}</div>
                   <div className="text-sm font-bold text-slate-900">
                     {group.minMrp === group.maxMrp ? formatLKR(group.maxMrp) : `${formatLKR(group.minMrp)} - ${formatLKR(group.maxMrp)}`}
                   </div>
@@ -683,14 +537,11 @@ export const InventoryManager: React.FC = () => {
               {/* Status Badges */}
               <div className="flex items-center gap-2 pt-2 border-t border-slate-100 text-xs">
                 <span className="flex-1 text-center py-1 px-2 bg-emerald-50 text-emerald-800 rounded-lg font-semibold">
-                  {group.availableUnits} Available
-                </span>
+                  {t('{0} available', group.availableUnits)}</span>
                 <span className="flex-1 text-center py-1 px-2 bg-blue-50 text-blue-800 rounded-lg font-semibold">
-                  {group.allocatedUnits} In Branch
-                </span>
+                  {t('{0} in branches', group.allocatedUnits)}</span>
                 <span className="flex-1 text-center py-1 px-2 bg-slate-100 text-slate-600 rounded-lg font-semibold">
-                  {group.soldUnits} Sold
-                </span>
+                  {t('{0} sold', group.soldUnits)}</span>
               </div>
             </div>
           ))
@@ -701,19 +552,19 @@ export const InventoryManager: React.FC = () => {
       <ExcelStockUploader
         isOpen={isExcelOpen}
         onClose={() => setIsExcelOpen(false)}
-        onUploadComplete={() => setIsExcelOpen(false)}
       />
 
       {/* Stock Batch Drawer (Model IMEI breakdown) */}
       {activeGroup && (
         <StockBatchDrawer
           isOpen={Boolean(activeGroup)}
-          onClose={() => setActiveGroup(null)}
+          onClose={() => setActiveGroupKey(null)}
           model={activeGroup.model}
           storage={activeGroup.storage}
+          key={activeGroup.key}
           items={activeGroup.items}
           shops={shops}
-          onDataChanged={() => setActiveGroup(null)}
+          onDataChanged={() => {}}
         />
       )}
 
@@ -722,109 +573,38 @@ export const InventoryManager: React.FC = () => {
         isOpen={isScannerOpen}
         onClose={() => setIsScannerOpen(false)}
         onScanSuccess={(code) => handleAddImeiToList(code)}
-        title="Scan Box Barcode to Stock Queue"
+        title={t('Scan IMEI')}
       />
 
-      {/* Safe Confirm Clear Inventory Modal */}
-      {isClearModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
-          onClick={() => setIsClearModalOpen(false)}
-        >
-          <div
-            className="bg-white rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl border border-slate-200"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2 text-rose-700 font-bold text-base">
-                <AlertTriangle className="w-5 h-5" />
-                <span>Clear Inventory Stock</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsClearModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-700"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="p-3 bg-rose-50 border border-rose-200 rounded-2xl text-xs text-rose-900 space-y-1">
-              <p className="font-bold">Warning: This permanently removes phones from the Inventory Catalog.</p>
-              <p>Past POS Invoices & Branch Sales records will remain safe and untouched.</p>
-            </div>
-
-            <div className="space-y-2 text-xs">
-              <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 cursor-pointer hover:bg-slate-50">
-                <input
-                  type="radio"
-                  name="clearScope"
-                  checked={clearScope === 'all'}
-                  onChange={() => setClearScope('all')}
-                  className="mt-0.5 text-red-600 focus:ring-red-500"
-                />
-                <div>
-                  <div className="font-bold text-slate-900">
-                    Delete ENTIRE Inventory ({inventoryList.length} total items)
-                  </div>
-                  <div className="text-slate-500">
-                    Removes all {totalStockCount} active + {inventoryList.length - totalStockCount} sold records from inventory.
-                  </div>
-                </div>
-              </label>
-
-              <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 cursor-pointer hover:bg-slate-50">
-                <input
-                  type="radio"
-                  name="clearScope"
-                  checked={clearScope === 'active_only'}
-                  onChange={() => setClearScope('active_only')}
-                  className="mt-0.5 text-red-600 focus:ring-red-500"
-                />
-                <div>
-                  <div className="font-bold text-slate-900">
-                    Delete Active / Unsold Stock Only ({totalStockCount} units)
-                  </div>
-                  <div className="text-slate-500">
-                    Keeps sold history items in inventory catalog.
-                  </div>
-                </div>
-              </label>
-            </div>
-
-            <div>
-              <label className="text-xs font-semibold text-slate-700 block mb-1">
-                Enter Admin Password to confirm delete *
-              </label>
-              <input
-                type="password"
-                inputMode="numeric"
-                value={clearConfirmText}
-                onChange={(e) => setClearConfirmText(e.target.value)}
-                placeholder="Enter Admin Password"
-                className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-mono focus:outline-none focus:ring-2 focus:ring-rose-500"
-              />
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 text-xs">
-              <button
-                type="button"
-                onClick={() => setIsClearModalOpen(false)}
-                className="px-4 py-2 bg-slate-100 text-slate-700 rounded-xl font-semibold"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={isClearing || !clearConfirmText.trim()}
-                onClick={handleConfirmClearInventory}
-                className="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-bold shadow-md transition disabled:opacity-40"
-              >
-                {isClearing ? 'Deleting...' : 'Confirm & Delete Stock'}
-              </button>
-            </div>
-          </div>
+      {inventoryList.length > 0 && (
+        <div className="text-right">
+          <button type="button" onClick={() => setIsClearModalOpen(true)} className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-700 hover:underline">
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>{t('Delete stock records...')}</span>
+          </button>
         </div>
+      )}
+
+      {isClearModalOpen && (
+        <DangerDeleteModal
+          title={t('Delete stock records')}
+          count={clearTargets.length}
+          onConfirm={handleConfirmClearInventory}
+          onClose={() => setIsClearModalOpen(false)}
+        >
+          <p>{t('Bills and branch sales stay. Only the phones in the stock list are removed.')}</p>
+          <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 cursor-pointer">
+            <input type="radio" name="clearScope" checked={clearScope === 'active_only'} onChange={() => setClearScope('active_only')} className="mt-0.5" />
+            <span className="font-bold text-slate-900">{t('Only phones not sold yet ({0})', inventoryList.filter((i) => !isSoldStatus(i.status)).length)}</span>
+          </label>
+          <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 cursor-pointer">
+            <input type="radio" name="clearScope" checked={clearScope === 'all'} onChange={() => setClearScope('all')} className="mt-0.5" />
+            <span>
+              <span className="font-bold text-slate-900 block">{t('Everything, including sold phones ({0})', inventoryList.length)}</span>
+              <span className="text-slate-500">{t('Older sales that take their cost from here will show no profit.')}</span>
+            </span>
+          </label>
+        </DangerDeleteModal>
       )}
     </div>
   );

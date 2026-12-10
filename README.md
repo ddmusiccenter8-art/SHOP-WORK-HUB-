@@ -1,32 +1,35 @@
-# React + TypeScript + Vite
+# Methmi Work Hub
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Sales, stock, branch settlement and profit tracking for Methmi Mobile. React + TypeScript + Vite, with Firebase Auth and Firestore.
 
-Currently, two official plugins are available:
+## Run and publish
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+    npm install
+    npm run dev         # local preview (uses the live Firestore data once you sign in)
+    npm run typecheck   # TypeScript check
+    npm run build       # builds dist/ and refreshes index.html + assets/ in the root
 
-## React Compiler
+`push.bat` builds and pushes to `main`. GitHub Pages then publishes the site.
+Uploading code never changes Firestore data: the app only writes when someone saves something in it.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## How profit is counted
 
-## Expanding the Oxlint configuration
+| Sale | Our profit |
+| --- | --- |
+| Main shop, our phone | price - cost - staff fee |
+| Dialog Lesi Pay phone (supplied by Dialog) | 7% of MRP - staff fee |
+| Partner shop, our phone | price - cost - partner commission |
+| Partner shop, Lesi Pay phone | 7% of MRP - partner commission |
+| Partner shop, its own phone | our fee (% of MRP) |
+| Own branch | same as the main shop, no commission |
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
+A sale with no cost price is listed as "No cost price" and adds no profit until the cost is entered.
+The rules are in `src/utils/profit.ts` and `calculateBranchLoanFinancials` in `src/utils/index.ts`.
+Percentages are saved on each sale, so changing a rate does not change old bills.
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
-```
+## Where things are
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+- `src/services/liveData.ts`: one shared listener per Firestore collection
+- `src/services/financeCompanies.ts`: finance companies and the commission each pays
+- `src/i18n/`: English text is the key; Sinhala is `si.ts`, Tamil is `ta.ts`
+- `src/services/backup.ts`: full JSON backup, also saved before any bulk delete

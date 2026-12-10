@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { useT } from '../../i18n';
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
 import { Camera, X, Zap, ShieldCheck, RefreshCw, Crosshair } from 'lucide-react';
 import { extractValidImei1, playSound } from '../../utils';
@@ -27,6 +28,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
   title = 'Scan IMEI 1 Barcode',
   mode = 'imei1',
 }) => {
+  const t = useT();
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const stopPromiseRef = useRef<Promise<void>>(Promise.resolve());
   const viewportWrapRef = useRef<HTMLDivElement | null>(null);
@@ -146,9 +148,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
     setHasTorch(false);
     setZoomRange(null);
     setStatusText(
-      facingMode === 'environment'
-        ? 'Starting Back Camera (Auto-Focus)...'
-        : 'Starting Front Camera (Auto-Focus)...'
+      facingMode === 'environment' ? t('Starting the camera...') : t('Starting the camera...')
     );
 
     const completeWithCode = (code: string) => {
@@ -167,7 +167,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
       if (strictImeiRef.current) {
         const validImei1 = extractValidImei1(raw, true);
         if (!validImei1) {
-          setIgnoredHint(`Ignoring non-IMEI "${raw.slice(0, 18)}" — align box over 15-digit IMEI 1`);
+          setIgnoredHint(t('Not an IMEI: {0}. Point at the 15-digit IMEI 1.', raw.slice(0, 18)));
           return;
         }
         completeWithCode(validImei1);
@@ -246,7 +246,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
       }
 
       setStatusText(
-        `${facingMode === 'environment' ? 'Back Cam' : 'Front Cam'} Active — Fit IMEI 1 in center box (Tap to refocus)`
+        t('Hold IMEI 1 inside the box. Tap to focus.')
       );
 
       // Configure continuous autofocus, torch & comfortable 1.5x zoom on Back Cam
@@ -337,7 +337,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
     bootCamera().catch((err) => {
       if (cancelled) return;
       console.error('Camera init error:', err);
-      setStatusText('Unable to access camera. Check browser camera permissions.');
+      setStatusText(t('The camera could not be opened. Allow camera access in the browser.'));
     });
 
     return () => {
@@ -395,7 +395,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
             <div className="w-[86%] max-w-[350px] h-[72px] border-2 border-emerald-400 rounded-xl relative bg-emerald-400/5">
               <div className="absolute inset-x-2 h-0.5 bg-red-500 animate-pulse top-1/2 -translate-y-1/2 shadow-[0_0_10px_#ef4444]" />
               <span className="absolute -top-6 left-1/2 -translate-x-1/2 whitespace-nowrap text-[10px] font-bold uppercase tracking-wider text-emerald-300 bg-black/75 px-2 py-0.5 rounded-full border border-emerald-500/40">
-                {strictImeiOnly ? 'ALIGN IMEI 1 HERE (15 DIGITS)' : 'ALIGN BARCODE HERE'}
+                {strictImeiOnly ? t('IMEI 1 here') : t('Barcode here')}
               </span>
             </div>
           </div>
@@ -429,10 +429,10 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
                   ? 'bg-red-600 hover:bg-red-700 text-white'
                   : 'bg-amber-500 hover:bg-amber-600 text-black'
               }`}
-              title="Switch between Back Camera and Front Camera"
+              title={t('Switch camera')}
             >
               <RefreshCw className="w-3.5 h-3.5" />
-              <span>{facingMode === 'environment' ? 'Switch to Front Cam' : 'Switch to Back Cam'}</span>
+              <span>{facingMode === 'environment' ? t('Front camera') : t('Back camera')}</span>
             </button>
 
             {facingMode === 'environment' && backLenses.length > 1 && (
@@ -440,9 +440,9 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
                 type="button"
                 onClick={() => setBackLensIdx((prev) => (prev + 1) % backLenses.length)}
                 className="flex items-center gap-1 px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-semibold transition"
-                title="Cycle Rear Camera Lenses (Main / Wide / Macro)"
+                title={t('Next lens')}
               >
-                <span>Rear Lens {backLensIdx + 1}/{backLenses.length}</span>
+                <span>{t('Lens {0}/{1}', backLensIdx + 1, backLenses.length)}</span>
               </button>
             )}
 
@@ -459,17 +459,17 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
               }`}
             >
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span>{strictImeiOnly ? 'IMEI 1 Lock' : 'Any Code'}</span>
+              <span>{strictImeiOnly ? t('IMEI only') : t('Any barcode')}</span>
             </button>
 
             <button
               type="button"
               onClick={() => triggerManualRefocus()}
               className="flex items-center gap-1 px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold transition"
-              title="Trigger Auto-Focus"
+              title={t('Focus')}
             >
               <Crosshair className="w-3.5 h-3.5" />
-              <span>Refocus</span>
+              <span>{t('Focus')}</span>
             </button>
 
             {hasTorch && (
@@ -481,7 +481,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
                 }`}
               >
                 <Zap className="w-3.5 h-3.5" />
-                <span>{torchOn ? 'Flash ON' : 'Flash'}</span>
+                <span>{torchOn ? t('Flash on') : t('Flash')}</span>
               </button>
             )}
 

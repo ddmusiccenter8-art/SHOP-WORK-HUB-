@@ -1,9 +1,8 @@
 import { db, doc, getDoc, setDoc, updateDoc, deleteDoc } from './firebase';
 import type { SaleSubmission } from '../types';
-import { ONE_YEAR_MS, cleanForFirestore } from '../utils';
+import { cleanForFirestore } from '../utils';
 
 const RECEIPTS_COLLECTION = 'settlement_receipts';
-const purgedIdsThisSession = new Set<string>();
 
 export interface DispatchSettlementInput {
   sale: SaleSubmission;
@@ -65,9 +64,6 @@ export async function dispatchSettlementProof(input: DispatchSettlementInput): P
 
   const preserveCompleted = sale.workflowStage === 'completed' || sale.branchConfirmed;
   const completedAt = preserveCompleted ? (sale.completedAt || Date.now()) : null;
-  const autoDeleteAt = preserveCompleted
-    ? (sale.autoDeleteAt || ((completedAt || Date.now()) + ONE_YEAR_MS))
-    : null;
 
   await updateDoc(
     doc(db, 'sales', sale.id),
@@ -84,19 +80,18 @@ export async function dispatchSettlementProof(input: DispatchSettlementInput): P
       settledBy,
       branchConfirmed: preserveCompleted ? true : false,
       completedAt,
-      autoDeleteAt,
+      autoDeleteAt: null,
     })
   );
 }
 
 /**
- * Marks a `Payment Sent` file as received by the Branch, transitioning it to `Completed`
- * and scheduling automatic system deletion 1 year (365 days) from completion.
+ * Marks a `Payment Sent` file as received by the Branch, transitioning it to `Completed`.
+ * Completed files are kept: they are part of the profit history.
  */
-export async function confirmSettlementByBranch(saleId: string): Promise<{ completedAt: number; autoDeleteAt: number }> {
+export async function confirmSettlementByBranch(saleId: string): Promise<void> {
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
-  const autoDeleteAt = nowMs + ONE_YEAR_MS;
 
   await updateDoc(
     doc(db, 'sales', saleId),
@@ -106,11 +101,9 @@ export async function confirmSettlementByBranch(saleId: string): Promise<{ compl
       branchConfirmed: true,
       branchConfirmedAt: nowIso,
       completedAt: nowMs,
-      autoDeleteAt,
+      autoDeleteAt: null,
     })
   );
-
-  return { completedAt: nowMs, autoDeleteAt };
 }
 
 /**
@@ -161,35 +154,4 @@ export async function resetSettlementAndReceipt(saleId: string): Promise<void> {
     completedAt: null,
     autoDeleteAt: null,
   });
-}
-
-/**
- * Automatically deletes any completed settlement file (and its slip receipt)
- * once 1 full year (365 days) has elapsed since Branch confirmation.
- */
-export async function cleanupExpiredCompletedSales(submissions: SaleSubmission[]): Promise<number> {
-  const nowMs = Date.now();
-  const expired = submissions.filter(
-    (s) =>
-      s.workflowStage === 'completed' &&
-      typeof s.autoDeleteAt === 'number' &&
-      s.autoDeleteAt > 0 &&
-      nowMs >= s.autoDeleteAt &&
-      !purgedIdsThisSession.has(s.id)
-  );
-
-  if (expired.length === 0) return 0;
-
-  let deletedCount = 0;
-  for (const sale of expired) {
-    purgedIdsThisSession.add(sale.id);
-    try {
-      await deleteDoc(doc(db, RECEIPTS_COLLECTION, sale.id)).catch(() => {});
-      await deleteDoc(doc(db, 'sales', sale.id));
-      deletedCount++;
-    } catch (err) {
-      console.warn('Auto-cleanup failed for expired sale:', sale.id, err);
-    }
-  }
-  return deletedCount;
 }

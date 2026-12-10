@@ -17,7 +17,7 @@
 
   * {
     box-sizing: border-box;
-    font-family: 'Inter', 'Noto Sans Sinhala', system-ui, -apple-system, sans-serif;
+    font-family: 'Inter', 'Noto Sans Sinhala', 'Noto Sans Tamil', system-ui, -apple-system, sans-serif;
   }
 
   html, body {

@@ -1,14 +1,14 @@
 import React, { useState } from 'react';
+import { useT } from '../../i18n';
 import * as XLSX from 'xlsx';
 import { UploadCloud, FileSpreadsheet, CheckCircle2, AlertCircle, X, RefreshCw } from 'lucide-react';
 import { db, collection, getDocs, writeBatch, doc } from '../../services/firebase';
 import type { InventoryItem } from '../../types';
-import { playSound } from '../../utils';
+import { parseMoney, playSound } from '../../utils';
 
 interface ExcelStockUploaderProps {
   isOpen: boolean;
   onClose: () => void;
-  onUploadComplete: () => void;
 }
 
 interface ParsedRow {
@@ -26,8 +26,8 @@ interface ParsedRow {
 export const ExcelStockUploader: React.FC<ExcelStockUploaderProps> = ({
   isOpen,
   onClose,
-  onUploadComplete,
 }) => {
+  const t = useT();
   const [file, setFile] = useState<File | null>(null);
   const [parsedRows, setParsedRows] = useState<ParsedRow[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -36,12 +36,21 @@ export const ExcelStockUploader: React.FC<ExcelStockUploaderProps> = ({
 
   if (!isOpen) return null;
 
+  const handleClose = () => {
+    setFile(null);
+    setParsedRows([]);
+    setUploadStatus(null);
+    setErrorMsg(null);
+    onClose();
+  };
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const selected = e.target.files?.[0];
     if (!selected) return;
     setFile(selected);
     setErrorMsg(null);
     setUploadStatus(null);
+    setParsedRows([]);
 
     const reader = new FileReader();
     reader.onload = (evt) => {
@@ -56,25 +65,34 @@ export const ExcelStockUploader: React.FC<ExcelStockUploaderProps> = ({
         data.forEach((row) => {
           // Normalize column names
           const keys = Object.keys(row);
-          const findVal = (patterns: string[]) => {
-            const foundKey = keys.find(k => patterns.some(p => k.toLowerCase().includes(p)));
-            return foundKey ? String(row[foundKey]).trim() : '';
+          // Patterns are tried in order, so "MRP" wins over the looser "price"; `skip` keeps
+          // "Buy Price" from being read as the selling price and "Batch Name" as the model.
+          const findRaw = (patterns: string[], skip: string[] = []): unknown => {
+            for (const p of patterns) {
+              const key = keys.find((k) => {
+                const name = k.toLowerCase().replace(/[_\s]+/g, ' ');
+                return name.includes(p) && !skip.some((s) => name.includes(s)) && String(row[k] ?? '').trim() !== '';
+              });
+              if (key) return row[key];
+            }
+            return undefined;
           };
+          const findVal = (patterns: string[], skip: string[] = []) => String(findRaw(patterns, skip) ?? '').trim();
 
-          const rawImei = findVal(['imei', 'serial', 'barcode']);
+          const rawImei = findVal(['imei', 'serial', 'barcode'], ['imei2', 'imei 2']);
           if (!rawImei) return;
 
           // Split multiple IMEIs if in same cell separated by slash, comma, or space
           const imeis = rawImei.split(/[/,\s]+/).map(s => s.trim()).filter(s => s.length >= 10);
           const primaryImei = imeis[0] || rawImei;
-          const secondaryImei = imeis[1] || '';
+          const secondaryImei = imeis[1] || findVal(['imei2', 'imei 2']);
 
           const brand = findVal(['brand', 'make']) || 'Generic';
-          const model = findVal(['model', 'item', 'description', 'name']) || 'Unknown Model';
+          const model = findVal(['model', 'item', 'description', 'name'], ['batch', 'brand', 'shop', 'supplier', 'customer']) || 'Unknown Model';
           const storage = findVal(['storage', 'rom', 'ram', 'capacity']) || 'Standard';
           const color = findVal(['color', 'colour']) || '';
-          const buyPrice = parseFloat(findVal(['cost', 'buy', 'purchase'])) || 0;
-          const mrp = parseFloat(findVal(['mrp', 'sell', 'retail', 'price'])) || buyPrice;
+          const buyPrice = parseMoney(findRaw(['cost', 'buy', 'purchase'], ['date']));
+          const mrp = parseMoney(findRaw(['mrp', 'sell', 'retail', 'price'], ['cost', 'buy', 'purchase'])) || buyPrice;
           const batchName = findVal(['batch', 'grn', 'invoice']) || 'Excel GRN Import';
 
           rows.push({
@@ -91,14 +109,14 @@ export const ExcelStockUploader: React.FC<ExcelStockUploaderProps> = ({
         });
 
         if (rows.length === 0) {
-          setErrorMsg('No valid IMEI records found. Please ensure sheet has an "IMEI" column.');
+          setErrorMsg(t('No IMEI numbers found. The sheet needs an IMEI column.'));
         } else {
           setParsedRows(rows);
           playSound('beep');
         }
       } catch (err: unknown) {
         console.error("Excel parse error:", err);
-        setErrorMsg('Failed to parse Excel file: ' + (err instanceof Error ? err.message : String(err)));
+        setErrorMsg(t('Could not read the file: {0}', err instanceof Error ? err.message : String(err)));
       }
     };
     reader.readAsBinaryString(selected);
@@ -115,8 +133,8 @@ export const ExcelStockUploader: React.FC<ExcelStockUploaderProps> = ({
       const existingImeis = new Set<string>();
       existingSnap.forEach(d => {
         const item = d.data() as InventoryItem;
-        if (item.imei) existingImeis.add(item.imei.trim());
-        if (item.imei2) existingImeis.add(item.imei2.trim());
+        if (item.imei) existingImeis.add(String(item.imei).trim());
+        if (item.imei2) existingImeis.add(String(item.imei2).trim());
       });
 
       let addedCount = 0;
@@ -126,11 +144,12 @@ export const ExcelStockUploader: React.FC<ExcelStockUploaderProps> = ({
       const now = new Date().toISOString();
       const chunks: ParsedRow[][] = [];
       const rowsToInsert = parsedRows.filter(r => {
-        if (existingImeis.has(r.imei)) {
+        if (existingImeis.has(r.imei) || (r.imei2 && existingImeis.has(r.imei2))) {
           skippedCount++;
           return false;
         }
         existingImeis.add(r.imei);
+        if (r.imei2) existingImeis.add(r.imei2);
         addedCount++;
         return true;
       });
@@ -167,10 +186,9 @@ export const ExcelStockUploader: React.FC<ExcelStockUploaderProps> = ({
 
       setUploadStatus({ added: addedCount, skipped: skippedCount });
       playSound('success');
-      onUploadComplete();
     } catch (err: unknown) {
       console.error("Batch upload error:", err);
-      setErrorMsg('Error saving to inventory: ' + (err instanceof Error ? err.message : String(err)));
+      setErrorMsg(t('Could not save: {0}', err instanceof Error ? err.message : String(err)));
     } finally {
       setIsProcessing(false);
     }
@@ -186,11 +204,11 @@ export const ExcelStockUploader: React.FC<ExcelStockUploaderProps> = ({
               <FileSpreadsheet className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-slate-900">Bulk Stock / GRN Excel Upload</h2>
-              <p className="text-xs text-slate-500">Upload suppliers' invoice or stock sheets (.xlsx, .csv)</p>
+              <h2 className="text-base font-bold text-slate-900">{t('Add stock from Excel')}</h2>
+              <p className="text-xs text-slate-500">{t('Supplier invoice or stock sheet (.xlsx, .csv)')}</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-2 text-slate-400 hover:text-slate-700 rounded-lg">
+          <button type="button" onClick={handleClose} className="p-2 text-slate-400 hover:text-slate-700 rounded-lg">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -206,9 +224,9 @@ export const ExcelStockUploader: React.FC<ExcelStockUploaderProps> = ({
             />
             <UploadCloud className="w-10 h-10 text-slate-400 mx-auto mb-2" />
             <p className="text-sm font-semibold text-slate-700">
-              {file ? file.name : 'Click to select or drag and drop Excel sheet here'}
+              {file ? file.name : t('Choose an Excel file or drop it here')}
             </p>
-            <p className="text-xs text-slate-400 mt-1">Columns detected: Model, Storage, IMEI, Cost, MRP</p>
+            <p className="text-xs text-slate-400 mt-1">{t('Columns needed: Model, Storage, IMEI, Cost, MRP')}</p>
           </div>
         )}
 
@@ -224,8 +242,8 @@ export const ExcelStockUploader: React.FC<ExcelStockUploaderProps> = ({
         {parsedRows.length > 0 && !uploadStatus && (
           <div className="space-y-3">
             <div className="flex items-center justify-between text-xs text-slate-600">
-              <span className="font-semibold text-slate-900">{parsedRows.length} phones detected in sheet</span>
-              <span>Duplicate IMEIs will be automatically skipped</span>
+              <span className="font-semibold text-slate-900">{t('{0} phones found in the sheet', parsedRows.length)}</span>
+              <span>{t('Phones already in stock are skipped')}</span>
             </div>
 
             <div className="max-h-48 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100 text-xs">
@@ -234,18 +252,16 @@ export const ExcelStockUploader: React.FC<ExcelStockUploaderProps> = ({
                   <div>
                     <span className="font-bold text-slate-900">{row.brand} {row.model}</span>{' '}
                     <span className="text-slate-500 font-mono">({row.storage})</span>
-                    <div className="text-[11px] font-mono text-slate-400">IMEI: {row.imei}</div>
+                    <div className="text-[11px] font-mono text-slate-400">{t('IMEI: {0}', row.imei)}</div>
                   </div>
                   <div className="text-right">
-                    <div className="font-semibold text-slate-800">MRP: Rs. {row.mrp.toLocaleString()}</div>
-                    <div className="text-[11px] text-slate-500">Cost: Rs. {row.buyPrice.toLocaleString()}</div>
+                    <div className="font-semibold text-slate-800">{t('MRP: Rs. {0}', row.mrp.toLocaleString())}</div>
+                    <div className="text-[11px] text-slate-500">{t('Cost: Rs. {0}', row.buyPrice.toLocaleString())}</div>
                   </div>
                 </div>
               ))}
               {parsedRows.length > 10 && (
-                <div className="p-2 text-center text-slate-400 text-xs">
-                  + {parsedRows.length - 10} more items...
-                </div>
+                <div className="p-2 text-center text-slate-400 text-xs">{t('+ {0} more', parsedRows.length - 10)}</div>
               )}
             </div>
 
@@ -258,12 +274,12 @@ export const ExcelStockUploader: React.FC<ExcelStockUploaderProps> = ({
               {isProcessing ? (
                 <>
                   <RefreshCw className="w-4 h-4 animate-spin" />
-                  <span>Importing into Inventory...</span>
+                  <span>{t('Saving...')}</span>
                 </>
               ) : (
                 <>
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>Confirm & Import {parsedRows.length} Phones</span>
+                  <span>{t('Add {0} phones to stock', parsedRows.length)}</span>
                 </>
               )}
             </button>
@@ -274,19 +290,15 @@ export const ExcelStockUploader: React.FC<ExcelStockUploaderProps> = ({
         {uploadStatus && (
           <div className="p-6 bg-emerald-50 border border-emerald-200 rounded-2xl text-center space-y-3">
             <CheckCircle2 className="w-12 h-12 text-emerald-600 mx-auto" />
-            <h3 className="text-lg font-bold text-emerald-900">Import Successful!</h3>
+            <h3 className="text-lg font-bold text-emerald-900">{t('Stock added')}</h3>
             <p className="text-sm text-emerald-800">
-              <strong className="text-emerald-950 font-extrabold">{uploadStatus.added}</strong> new devices added to Head Office inventory.<br />
-              <strong className="text-slate-600 font-semibold">{uploadStatus.skipped}</strong> existing IMEIs were skipped.
-            </p>
+              {t('{0} phones added. {1} were already in stock.', uploadStatus.added, uploadStatus.skipped)}</p>
             <div className="pt-2">
               <button
                 type="button"
-                onClick={onClose}
+                onClick={handleClose}
                 className="px-6 py-2.5 bg-slate-900 text-white rounded-xl text-xs font-bold hover:bg-slate-800 transition"
-              >
-                Close & View Stock
-              </button>
+              >{t('Close')}</button>
             </div>
           </div>
         )}

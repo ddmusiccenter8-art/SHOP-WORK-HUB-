@@ -80,7 +80,9 @@ export async function resolveAuthUser(firebaseUser: User): Promise<AuthUser> {
         const normalized = normalizeShop(shopDoc.id, shopDoc.data() as Record<string, unknown>);
         shopName = normalized.shopName;
         shopId = normalized.id;
-        if (normalized.isCashier) isCashier = true;
+        // A role saved by Head Office beats guessing from the email address
+        const raw = shopDoc.data() as Record<string, unknown>;
+        if (raw.role || raw.isCashier !== undefined) isCashier = Boolean(normalized.isCashier);
       }
     } catch (err) {
       console.warn("Shop profile lookup warning:", err);

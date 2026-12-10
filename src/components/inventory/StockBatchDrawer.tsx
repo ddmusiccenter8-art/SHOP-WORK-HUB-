@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useT } from '../../i18n';
 import {
   X,
   Smartphone,
@@ -13,8 +14,9 @@ import {
   Lock,
 } from 'lucide-react';
 import { db, doc, updateDoc, writeBatch } from '../../services/firebase';
+import { useInventory } from '../../services/liveData';
 import type { InventoryItem, RegisteredShop } from '../../types';
-import { ADMIN_DELETE_PIN, formatLKR, playSound } from '../../utils';
+import { ADMIN_DELETE_PIN, formatLKR, isSoldStatus, playSound } from '../../utils';
 
 interface StockBatchDrawerProps {
   isOpen: boolean;
@@ -26,6 +28,8 @@ interface StockBatchDrawerProps {
   onDataChanged: () => void;
 }
 
+const STATUS_LABELS = { all: 'All', Available: 'In main shop', Allocated: 'In branches', Sold: 'Sold' } as const;
+
 export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
   isOpen,
   onClose,
@@ -35,6 +39,7 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
   shops,
   onDataChanged,
 }) => {
+  const t = useT();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [targetShop, setTargetShop] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -55,11 +60,13 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
   const [deletePinInput, setDeletePinInput] = useState('');
   const [deletePinError, setDeletePinError] = useState<string | null>(null);
 
+  const inventory = useInventory();
+
   if (!isOpen) return null;
 
   // Filter items
   const filteredItems = items.filter((item) => {
-    if (statusFilter !== 'all' && item.status !== statusFilter) return false;
+    if (statusFilter === 'Sold' ? !isSoldStatus(item.status) : statusFilter !== 'all' && item.status !== statusFilter) return false;
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       const matchImei = item.imei?.toLowerCase().includes(q) || item.imei2?.toLowerCase().includes(q);
@@ -84,35 +91,45 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
+  // Sold phones must never be moved: that would put them back on sale
+  const movableIds = selectedIds.filter((id) => {
+    const item = items.find((i) => i.id === id);
+    return item && !isSoldStatus(item.status);
+  });
+  const skippedSold = selectedIds.length - movableIds.length;
+
+  const updateInBatches = async (ids: string[], fields: Record<string, unknown>) => {
+    for (let i = 0; i < ids.length; i += 400) {
+      const batch = writeBatch(db);
+      ids.slice(i, i + 400).forEach((id) => batch.update(doc(db, 'inventory', id), fields));
+      await batch.commit();
+    }
+  };
+
   // Bulk Transfer to Sub-Shop
   const handleBulkTransfer = async () => {
     if (!targetShop) {
-      alert('Please select a target sub-branch shop first.');
+      alert(t('Send to which shop?'));
       return;
     }
-    if (selectedIds.length === 0) return;
+    if (movableIds.length === 0) return;
 
     setIsUpdating(true);
     try {
-      const batch = writeBatch(db);
       const now = new Date().toISOString();
-      selectedIds.forEach((id) => {
-        const docRef = doc(db, 'inventory', id);
-        batch.update(docRef, {
-          shop: targetShop,
-          currentLocation: targetShop,
-          allocatedTo: targetShop,
-          allocatedDate: now,
-          status: 'Available',
-        });
+      await updateInBatches(movableIds, {
+        shop: targetShop,
+        currentLocation: targetShop,
+        allocatedTo: targetShop,
+        allocatedDate: now,
+        status: 'Available',
       });
-      await batch.commit();
       playSound('success');
       setSelectedIds([]);
       onDataChanged();
     } catch (err) {
       console.error('Bulk transfer error:', err);
-      alert('Failed to transfer stock: ' + String(err));
+      alert(t('Could not save: {0}', String(err)));
     } finally {
       setIsUpdating(false);
     }
@@ -120,29 +137,24 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
 
   // Bulk Recall to Head Office
   const handleBulkRecall = async () => {
-    if (selectedIds.length === 0) return;
-    if (!window.confirm(`Recall ${selectedIds.length} phones back to Head Office as Available stock?`)) return;
+    if (movableIds.length === 0) return;
+    if (!window.confirm(t('Bring {0} phones back to the main shop?', movableIds.length))) return;
 
     setIsUpdating(true);
     try {
-      const batch = writeBatch(db);
-      selectedIds.forEach((id) => {
-        const docRef = doc(db, 'inventory', id);
-        batch.update(docRef, {
-          shop: 'Head Office',
-          currentLocation: 'Head Office',
-          allocatedTo: null,
-          allocatedDate: null,
-          status: 'Available',
-        });
+      await updateInBatches(movableIds, {
+        shop: 'Head Office',
+        currentLocation: 'Head Office',
+        allocatedTo: null,
+        allocatedDate: null,
+        status: 'Available',
       });
-      await batch.commit();
       playSound('success');
       setSelectedIds([]);
       onDataChanged();
     } catch (err) {
       console.error('Recall error:', err);
-      alert('Failed to recall stock: ' + String(err));
+      alert(t('Could not save: {0}', String(err)));
     } finally {
       setIsUpdating(false);
     }
@@ -162,7 +174,7 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
 
     if (deletePinInput.trim() !== ADMIN_DELETE_PIN) {
       playSound('error');
-      setDeletePinError('Invalid Admin Password! Please enter the correct Admin PIN.');
+      setDeletePinError(t('Wrong admin PIN.'));
       return;
     }
 
@@ -183,7 +195,7 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
       setDeletePinInput('');
       onDataChanged();
     } catch (err) {
-      setDeletePinError('Delete failed: ' + (err instanceof Error ? err.message : String(err)));
+      setDeletePinError(t('Delete failed: {0}', err instanceof Error ? err.message : String(err)));
     } finally {
       setIsUpdating(false);
     }
@@ -194,20 +206,13 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
     if (selectedIds.length === 0) return;
     setIsUpdating(true);
     try {
-      const batch = writeBatch(db);
-      selectedIds.forEach((id) => {
-        batch.update(doc(db, 'inventory', id), {
-          buyPrice: batchBuyPrice,
-          mrp: batchMrpPrice,
-        });
-      });
-      await batch.commit();
+      await updateInBatches(selectedIds, { buyPrice: batchBuyPrice, mrp: batchMrpPrice });
       playSound('success');
       setIsPriceEditorOpen(false);
       setSelectedIds([]);
       onDataChanged();
     } catch (err) {
-      alert('Failed to update batch prices: ' + String(err));
+      alert(t('Could not save: {0}', String(err)));
     } finally {
       setIsUpdating(false);
     }
@@ -216,6 +221,10 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
   // Save single edited IMEI
   const handleSaveEditImei = async () => {
     if (!editingItem || !editImeiVal.trim()) return;
+    if (inventory.some((i) => i.id !== editingItem.id && (i.imei === editImeiVal.trim() || i.imei2 === editImeiVal.trim()))) {
+      alert(t('IMEI {0} is already in stock records.', editImeiVal.trim()));
+      return;
+    }
     try {
       await updateDoc(doc(db, 'inventory', editingItem.id), {
         imei: editImeiVal.trim(),
@@ -224,7 +233,7 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
       setEditingItem(null);
       onDataChanged();
     } catch (err) {
-      alert('Failed to update IMEI: ' + String(err));
+      alert(t('Could not save: {0}', String(err)));
     }
   };
 
@@ -239,9 +248,7 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
             </div>
             <div className="min-w-0">
               <h2 className="text-base font-bold text-slate-900 truncate">{model}</h2>
-              <div className="text-xs text-slate-500 font-medium truncate">
-                Storage: <span className="font-semibold text-slate-800">{storage}</span> &bull; {items.length} units
-              </div>
+              <div className="text-xs text-slate-500 font-medium truncate">{t('Storage:')}{' '}<span className="font-semibold text-slate-800">{storage}</span>{' '}{t('• {0} units', items.length)}</div>
             </div>
           </div>
           <button type="button" onClick={onClose} className="p-2 text-slate-400 hover:text-slate-700 rounded-lg shrink-0">
@@ -259,14 +266,14 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search IMEI or Location..."
+                placeholder={t('Search IMEI or shop')}
                 className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-red-500"
               />
             </div>
 
             {/* Status pills + Select All */}
             <div className="flex flex-wrap items-center gap-1.5">
-              {['all', 'Available', 'Allocated', 'Sold'].map((st) => (
+              {(Object.keys(STATUS_LABELS) as Array<keyof typeof STATUS_LABELS>).map((st) => (
                 <button
                   key={st}
                   type="button"
@@ -277,7 +284,7 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
                       : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                   }`}
                 >
-                  {st}
+                  {t(STATUS_LABELS[st])}
                 </button>
               ))}
               {filteredItems.length > 0 && (
@@ -286,7 +293,7 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
                   onClick={toggleSelectAll}
                   className="px-2.5 py-1 text-xs font-bold rounded-lg bg-slate-900 text-white hover:bg-slate-800 transition"
                 >
-                  {allFilteredSelected ? 'Deselect All' : `Select All (${filteredItems.length})`}
+                  {allFilteredSelected ? t('Clear selection') : t('Select all ({0})', filteredItems.length)}
                 </button>
               )}
             </div>
@@ -296,14 +303,14 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
           {selectedIds.length > 0 && (
             <div className="p-3 bg-red-50/90 border border-red-200 rounded-xl space-y-2 text-xs">
               <div className="flex items-center justify-between">
-                <span className="font-bold text-red-900">{selectedIds.length} devices selected</span>
+                <span className="font-bold text-red-900">
+                  {t('{0} selected', selectedIds.length)}{skippedSold > 0 && <span className="font-normal">{' '}{t('({0} sold phones will not be moved)', skippedSold)}</span>}
+                </span>
                 <button
                   type="button"
                   onClick={() => setSelectedIds([])}
                   className="text-[11px] font-semibold text-slate-500 hover:text-slate-800"
-                >
-                  Clear
-                </button>
+                >{t('Clear selection')}</button>
               </div>
 
               <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
@@ -312,7 +319,7 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
                   onChange={(e) => setTargetShop(e.target.value)}
                   className="col-span-2 sm:flex-1 min-w-[160px] px-2.5 py-1.5 bg-white border border-red-300 rounded-lg text-xs font-medium focus:outline-none"
                 >
-                  <option value="">Select Target Branch...</option>
+                  <option value="">{t('Send to which shop?')}</option>
                   {shops.map((s) => (
                     <option key={s.id} value={s.shopName}>
                       {s.shopName}
@@ -323,11 +330,11 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
                 <button
                   type="button"
                   onClick={handleBulkTransfer}
-                  disabled={isUpdating || !targetShop}
+                  disabled={isUpdating || !targetShop || movableIds.length === 0}
                   className="flex items-center justify-center gap-1 px-3 py-1.5 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white rounded-lg font-bold transition cursor-pointer"
                 >
                   <ArrowRightLeft className="w-3.5 h-3.5" />
-                  <span>Transfer</span>
+                  <span>{t('Send')}</span>
                 </button>
 
                 <button
@@ -337,17 +344,22 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
                   className="flex items-center justify-center gap-1 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white rounded-lg font-bold transition cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Recall HQ</span>
+                  <span>{t('Bring back')}</span>
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => setIsPriceEditorOpen(true)}
+                  onClick={() => {
+                    const first = items.find((i) => i.id === selectedIds[0]);
+                    setBatchBuyPrice(first?.buyPrice || 0);
+                    setBatchMrpPrice(first?.mrp || 0);
+                    setIsPriceEditorOpen(true);
+                  }}
                   disabled={isUpdating}
                   className="flex items-center justify-center gap-1 px-3 py-1.5 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white rounded-lg font-bold transition cursor-pointer"
                 >
                   <Edit3 className="w-3.5 h-3.5" />
-                  <span>Edit Prices</span>
+                  <span>{t('Edit prices')}</span>
                 </button>
 
                 <button
@@ -357,7 +369,7 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
                   className="flex items-center justify-center gap-1 px-3 py-1.5 bg-rose-700 hover:bg-rose-800 disabled:opacity-50 text-white rounded-lg font-bold transition cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  <span>Delete ({selectedIds.length})</span>
+                  <span>{t('Delete ({0})', selectedIds.length)}</span>
                 </button>
               </div>
             </div>
@@ -377,18 +389,18 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
                     <Square className="w-4 h-4" />
                   )}
                 </button>
-                <span>IMEI / Serial Number</span>
+                <span>{t('IMEI')}</span>
               </div>
               <div className="hidden sm:flex items-center gap-8 pr-2">
-                <span>Location</span>
-                <span>Status</span>
-                <span>Actions</span>
+                <span>{t('Location')}</span>
+                <span>{t('Status')}</span>
+                <span>{t('Actions')}</span>
               </div>
             </div>
 
             {/* Rows */}
             {filteredItems.length === 0 ? (
-              <div className="p-8 text-center text-slate-400">No items match current filters.</div>
+              <div className="p-8 text-center text-slate-400">{t('No phones found.')}</div>
             ) : (
               filteredItems.map((item) => {
                 const isSelected = selectedIds.includes(item.id);
@@ -414,16 +426,16 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
                       <div className="min-w-0">
                         <div className="font-mono font-bold text-slate-900 truncate">{item.imei}</div>
                         {item.imei2 && (
-                          <div className="font-mono text-[11px] text-slate-400 truncate">SIM 2: {item.imei2}</div>
+                          <div className="font-mono text-[11px] text-slate-400 truncate">{t('SIM 2: {0}', item.imei2)}</div>
                         )}
-                        <div className="text-[10px] text-slate-400">MRP: {formatLKR(item.mrp)}</div>
+                        <div className="text-[10px] text-slate-400">{t('MRP: {0} • Cost: {1}', formatLKR(item.mrp), formatLKR(item.buyPrice))}</div>
                       </div>
                     </div>
 
                     <div className="flex items-center justify-between sm:justify-end gap-3 sm:gap-5 pl-7 sm:pl-0">
                       <div className="font-semibold text-slate-800 flex items-center gap-1 min-w-0 truncate">
                         <Building2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                        <span className="truncate">{item.currentLocation || 'Head Office'}</span>
+                        <span className="truncate">{item.currentLocation || t('Head Office')}</span>
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
@@ -436,7 +448,7 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
                               : 'bg-slate-100 text-slate-600'
                           }`}
                         >
-                          {item.status}
+                          {isSoldStatus(item.status) ? t('Sold') : item.status === 'Allocated' ? t('In branch') : item.status === 'Available' ? t('Available') : item.status}
                         </span>
 
                         <button
@@ -446,7 +458,7 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
                             setEditImeiVal(item.imei);
                           }}
                           className="p-1.5 text-slate-400 hover:text-slate-700 rounded-md transition"
-                          title="Edit IMEI"
+                          title={t('Edit IMEI')}
                         >
                           <Edit3 className="w-3.5 h-3.5" />
                         </button>
@@ -454,7 +466,7 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
                           type="button"
                           onClick={() => requestProtectedDelete([item.id])}
                           className="p-1.5 text-slate-400 hover:text-red-600 rounded-md transition"
-                          title="Delete from Stock (Requires Admin PIN)"
+                          title={t('Delete')}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -469,14 +481,12 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
 
         {/* Batch Price Editor Modal */}
         {isPriceEditorOpen && (
-          <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/50">
+          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/50">
             <div className="bg-white rounded-2xl p-5 max-w-sm w-full space-y-4 shadow-xl">
-              <h3 className="text-sm font-bold text-slate-900">
-                Multi-Batch Price Editor ({selectedIds.length} Units)
-              </h3>
+              <h3 className="text-sm font-bold text-slate-900">{t('Edit prices ({0} phones)', selectedIds.length)}</h3>
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div>
-                  <label className="text-slate-600 font-semibold block mb-1">Buy Cost (LKR)</label>
+                  <label className="text-slate-600 font-semibold block mb-1">{t('Cost price')}</label>
                   <input
                     type="number"
                     value={batchBuyPrice}
@@ -485,7 +495,7 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="text-slate-600 font-semibold block mb-1">Retail MRP (LKR)</label>
+                  <label className="text-slate-600 font-semibold block mb-1">{t('Price (MRP)')}</label>
                   <input
                     type="number"
                     value={batchMrpPrice}
@@ -499,17 +509,13 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
                   type="button"
                   onClick={() => setIsPriceEditorOpen(false)}
                   className="px-3 py-1.5 bg-slate-100 text-slate-700 rounded-lg font-semibold"
-                >
-                  Cancel
-                </button>
+                >{t('Cancel')}</button>
                 <button
                   type="button"
                   onClick={handleSaveBatchPrices}
                   disabled={isUpdating}
                   className="px-4 py-1.5 bg-amber-600 text-white rounded-lg font-bold"
-                >
-                  Apply to Selected
-                </button>
+                >{t('Apply')}</button>
               </div>
             </div>
           </div>
@@ -517,11 +523,11 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
 
         {/* Edit IMEI Modal */}
         {editingItem && (
-          <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/50">
+          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/50">
             <div className="bg-white rounded-2xl p-5 max-w-sm w-full space-y-4 shadow-xl">
-              <h3 className="text-sm font-bold text-slate-900">Edit IMEI Number</h3>
+              <h3 className="text-sm font-bold text-slate-900">{t('Edit IMEI')}</h3>
               <div>
-                <label className="text-xs text-slate-500 block mb-1">IMEI for {editingItem.model}</label>
+                <label className="text-xs text-slate-500 block mb-1">{t('IMEI for {0}', editingItem.model)}</label>
                 <input
                   type="text"
                   value={editImeiVal}
@@ -534,16 +540,12 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
                   type="button"
                   onClick={() => setEditingItem(null)}
                   className="px-3 py-1.5 bg-slate-100 text-slate-700 rounded-lg font-semibold"
-                >
-                  Cancel
-                </button>
+                >{t('Cancel')}</button>
                 <button
                   type="button"
                   onClick={handleSaveEditImei}
                   className="px-4 py-1.5 bg-red-600 text-white rounded-lg font-bold"
-                >
-                  Save Changes
-                </button>
+                >{t('Save changes')}</button>
               </div>
             </div>
           </div>
@@ -552,7 +554,7 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
         {/* Admin Password (12343) Protected Delete Modal */}
         {deleteTargetIds && (
           <div
-            className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+            className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
             onClick={() => setDeleteTargetIds(null)}
           >
             <form
@@ -562,15 +564,13 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
             >
               <div className="flex items-center gap-2 text-rose-700 font-bold text-sm border-b border-slate-100 pb-2.5">
                 <Lock className="w-4 h-4" />
-                <span>Admin Password Required</span>
+                <span>{t('Admin PIN needed')}</span>
               </div>
 
-              <p className="text-xs text-slate-600">
-                You are deleting <strong>{deleteTargetIds.length}</strong> phone(s) from Inventory ({model}). Enter Admin Password to confirm.
-              </p>
+              <p className="text-xs text-slate-600">{t('Delete {0} phones from stock ({1})? Enter the admin PIN.', deleteTargetIds.length, model)}</p>
 
               <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1">Admin Password *</label>
+                <label className="text-xs font-semibold text-slate-700 block mb-1">{t('Admin PIN')}</label>
                 <input
                   type="password"
                   inputMode="numeric"
@@ -581,7 +581,7 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
                     setDeletePinInput(e.target.value);
                     setDeletePinError(null);
                   }}
-                  placeholder="Enter Admin Password"
+                  placeholder={t('Admin PIN')}
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-mono focus:outline-none focus:ring-2 focus:ring-rose-500"
                 />
                 {deletePinError && (
@@ -594,15 +594,13 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
                   type="button"
                   onClick={() => setDeleteTargetIds(null)}
                   className="px-4 py-2 bg-slate-100 text-slate-700 rounded-xl font-semibold"
-                >
-                  Cancel
-                </button>
+                >{t('Cancel')}</button>
                 <button
                   type="submit"
                   disabled={isUpdating || !deletePinInput.trim()}
                   className="px-4 py-2 bg-rose-700 hover:bg-rose-800 text-white rounded-xl font-bold disabled:opacity-40"
                 >
-                  {isUpdating ? 'Deleting...' : `Confirm Delete (${deleteTargetIds.length})`}
+                  {isUpdating ? t('Deleting...') : t('Delete ({0})', deleteTargetIds.length)}
                 </button>
               </div>
             </form>

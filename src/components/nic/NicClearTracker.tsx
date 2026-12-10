@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
+import { useT } from '../../i18n';
 import {
   FileCheck2,
   Plus,
@@ -6,15 +7,18 @@ import {
   Barcode,
   X
 } from 'lucide-react';
-import { db, collection, query, onSnapshot, addDoc, updateDoc, deleteDoc, doc } from '../../services/firebase';
+import { db, collection, addDoc, updateDoc, deleteDoc, doc } from '../../services/firebase';
 import type { NicClearItem } from '../../types';
-import { formatDateTime, playSound, normalizeSaleSubmission, normalizeMainShopSale } from '../../utils';
+import { useBranchSales, useCollection, useMainSales, useShops } from '../../services/liveData';
+import { formatDateTime, playSound } from '../../utils';
 import { CameraScannerModal } from '../common/CameraScannerModal';
 
 export const NicClearTracker: React.FC = () => {
-  const [nicCollectionItems, setNicCollectionItems] = useState<NicClearItem[]>([]);
-  const [legacySalesNicItems, setLegacySalesNicItems] = useState<NicClearItem[]>([]);
-  const [legacyMainNicItems, setLegacyMainNicItems] = useState<NicClearItem[]>([]);
+  const t = useT();
+  const nicDocs = useCollection('nic_clear').docs;
+  const shops = useShops();
+  const sales = useBranchSales(shops);
+  const mainSales = useMainSales();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'cleared'>('pending');
@@ -35,89 +39,57 @@ export const NicClearTracker: React.FC = () => {
   const [reason, setReason] = useState('Signature mismatch / Document error, awaiting Fintrex clearance');
   const [isSaving, setIsSaving] = useState(false);
 
-  // Listen to nic_clear + legacy NIC Clear files stored on sales & main_shop_sales
-  useEffect(() => {
-    const unsub1 = onSnapshot(query(collection(db, 'nic_clear')), (snapshot) => {
-      const items: NicClearItem[] = [];
-      snapshot.forEach(d => items.push({
-        id: d.id,
-        sourceCollection: 'nic_clear',
-        ...d.data(),
-      } as NicClearItem));
-      setNicCollectionItems(items);
-    }, (err) => {
-      console.warn("NIC Clear listener warning:", err);
-    });
-
-    const unsub2 = onSnapshot(query(collection(db, 'sales')), (snapshot) => {
-      const items: NicClearItem[] = [];
-      snapshot.forEach(d => {
-        const s = normalizeSaleSubmission(d.id, d.data() as Record<string, unknown>);
-        const isNic = s.rawStatus === 'NIC Clear Pending' || s.nicClearStatus === 'Pending' || s.nicClearStatus === 'Cleared';
-        if (isNic) {
-          items.push({
-            id: s.id,
-            sourceCollection: 'sales',
-            customerName: s.customerName,
-            customerNic: s.customerNic,
-            phone: s.customerPhone,
-            model: s.model,
-            imei: s.imei,
-            oldSpNumber: s.oldSpNumber || s.spNumber || 'N/A',
-            newSpNumber: s.newSpNumber,
-            reason: s.nicClearReason || 'Fintrex / NIC Clearance Hold',
-            status: s.nicClearStatus === 'Cleared' ? 'cleared' : 'pending',
-            createdAt: s.systemDate,
-          });
-        }
+  // nic_clear records plus the files held on branch sales and main shop bills
+  const nicList = useMemo<NicClearItem[]>(() => {
+    const held: NicClearItem[] = nicDocs.map((d) => ({ ...(d.raw as unknown as NicClearItem), id: d.id, sourceCollection: 'nic_clear' }));
+    sales.forEach((s) => {
+      if (s.rawStatus !== 'NIC Clear Pending' && s.nicClearStatus !== 'Pending' && s.nicClearStatus !== 'Cleared') return;
+      held.push({
+        id: s.id,
+        sourceCollection: 'sales',
+        customerName: s.customerName,
+        customerNic: s.customerNic,
+        phone: s.customerPhone,
+        model: s.model,
+        imei: s.imei,
+        oldSpNumber: s.oldSpNumber || s.spNumber || 'N/A',
+        newSpNumber: s.newSpNumber,
+        reason: s.nicClearReason || 'Fintrex / NIC Clearance Hold',
+        status: s.nicClearStatus === 'Cleared' ? 'cleared' : 'pending',
+        createdAt: s.systemDate,
       });
-      setLegacySalesNicItems(items);
-    }, (err) => {
-      console.warn("NIC sales listener warning:", err);
     });
-
-    const unsub3 = onSnapshot(query(collection(db, 'main_shop_sales')), (snapshot) => {
-      const items: NicClearItem[] = [];
-      snapshot.forEach(d => {
-        const m = normalizeMainShopSale(d.id, d.data() as Record<string, unknown>);
-        const isNic = m.nicClearStatus === 'Pending' || m.nicClearStatus === 'Cleared';
-        if (isNic) {
-          items.push({
-            id: m.id,
-            sourceCollection: 'main_shop_sales',
-            customerName: m.customerName,
-            customerNic: m.customerNic || '-',
-            phone: m.customerPhone,
-            model: m.items?.[0]?.model || '-',
-            imei: m.items?.[0]?.imei || '-',
-            oldSpNumber: m.oldSpNumber || m.spNumber || m.invoiceNumber,
-            newSpNumber: m.newSpNumber,
-            reason: m.nicClearReason || 'Fintrex / NIC Clearance Hold',
-            status: m.nicClearStatus === 'Cleared' ? 'cleared' : 'pending',
-            createdAt: m.date,
-          });
-        }
+    mainSales.forEach((m) => {
+      if (m.nicClearStatus !== 'Pending' && m.nicClearStatus !== 'Cleared') return;
+      held.push({
+        id: m.id,
+        sourceCollection: 'main_shop_sales',
+        customerName: m.customerName,
+        customerNic: m.customerNic || '-',
+        phone: m.customerPhone,
+        model: m.items?.[0]?.model || '-',
+        imei: m.items?.[0]?.imei || '-',
+        oldSpNumber: m.oldSpNumber || m.spNumber || m.invoiceNumber,
+        newSpNumber: m.newSpNumber,
+        reason: m.nicClearReason || 'Fintrex / NIC Clearance Hold',
+        status: m.nicClearStatus === 'Cleared' ? 'cleared' : 'pending',
+        createdAt: m.date,
       });
-      setLegacyMainNicItems(items);
-    }, (err) => {
-      console.warn("NIC main_shop_sales listener warning:", err);
     });
+    return held;
+  }, [nicDocs, sales, mainSales]);
 
-    return () => {
-      unsub1();
-      unsub2();
-      unsub3();
-    };
-  }, []);
-
-  const nicList = useMemo(() => {
-    return [...nicCollectionItems, ...legacySalesNicItems, ...legacyMainNicItems];
-  }, [nicCollectionItems, legacySalesNicItems, legacyMainNicItems]);
+  // Clearing a NIC hold is not a payment. A held branch sale goes back to pending so it still gets
+  // settled; any other status is left as it is.
+  const statusAfterHold = (item: NicClearItem) =>
+    item.sourceCollection === 'sales' && sales.find((s) => s.id === item.id)?.rawStatus === 'NIC Clear Pending'
+      ? { status: 'New' }
+      : {};
 
   const handleSaveNewRequest = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!custNic.trim() || !custName.trim() || !imei.trim()) {
-      alert('Please enter Customer Name, NIC, and IMEI.');
+      alert(t('Please enter the customer name, NIC and IMEI.'));
       return;
     }
 
@@ -143,7 +115,7 @@ export const NicClearTracker: React.FC = () => {
       setOldSp('');
       setIsAddOpen(false);
     } catch (err) {
-      alert('Error: ' + String(err));
+      alert(t('Could not save: {0}', String(err)));
     } finally {
       setIsSaving(false);
     }
@@ -151,7 +123,7 @@ export const NicClearTracker: React.FC = () => {
 
   const handleAssignNewSpAndClear = async () => {
     if (!activeClearingItem || !newSpInput.trim()) {
-      alert('Please enter the New SP number issued by Fintrex.');
+      alert(t('Please enter the new SP number.'));
       return;
     }
 
@@ -168,21 +140,20 @@ export const NicClearTracker: React.FC = () => {
           newSpNumber: newSpInput.trim(),
           spNumber: newSpInput.trim(),
           nicClearStatus: 'Cleared',
-          status: 'Completed',
+          ...statusAfterHold(activeClearingItem),
           clearedAt: new Date().toISOString(),
         });
       }
       playSound('success');
-      alert(`Application cleared! New SP: ${newSpInput.trim()}`);
-      setActiveClearingItem(null);
+            setActiveClearingItem(null);
       setNewSpInput('');
     } catch (err) {
-      alert('Error updating: ' + String(err));
+      alert(t('Could not save: {0}', String(err)));
     }
   };
 
   const handleDelete = async (item: NicClearItem) => {
-    if (!window.confirm('Remove this NIC clearance hold?')) return;
+    if (!window.confirm(t('Remove this file from the hold list?'))) return;
     try {
       if (item.sourceCollection === 'nic_clear') {
         await deleteDoc(doc(db, 'nic_clear', item.id));
@@ -190,12 +161,12 @@ export const NicClearTracker: React.FC = () => {
         await updateDoc(doc(db, item.sourceCollection, item.id), {
           nicClearStatus: null,
           nicClearReason: null,
-          status: 'Completed',
+          ...statusAfterHold(item),
         });
       }
       playSound('beep');
     } catch (err) {
-      alert('Error: ' + String(err));
+      alert(t('Could not save: {0}', String(err)));
     }
   };
 
@@ -225,8 +196,8 @@ export const NicClearTracker: React.FC = () => {
             <FileCheck2 className="w-6 h-6" />
           </div>
           <div>
-            <h2 className="text-lg font-bold text-slate-900">NIC Clearance & Re-SP Tracker</h2>
-            <p className="text-xs text-slate-500">Syncs held files from all branch submissions, main shop sales, and clearance tracker</p>
+            <h2 className="text-lg font-bold text-slate-900">{t('NIC clearance')}</h2>
+            <p className="text-xs text-slate-500">{t('Loan files on hold until the finance company clears them')}</p>
           </div>
         </div>
 
@@ -236,7 +207,7 @@ export const NicClearTracker: React.FC = () => {
           className="flex items-center gap-2 px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold transition shadow-sm"
         >
           <Plus className="w-4 h-4" />
-          <span>Add Held Application</span>
+          <span>{t('Add a held file')}</span>
         </button>
       </div>
 
@@ -249,7 +220,7 @@ export const NicClearTracker: React.FC = () => {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by SP, IMEI, Customer Name, or NIC..."
+              placeholder={t('Search SP, IMEI, customer or NIC')}
               className="w-full pl-9 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none"
             />
           </div>
@@ -258,7 +229,7 @@ export const NicClearTracker: React.FC = () => {
             type="button"
             onClick={() => setIsScannerOpen(true)}
             className="p-2 bg-slate-900 text-white rounded-xl text-xs hover:bg-slate-800"
-            title="Scan Barcode / IMEI"
+            title={t('Scan IMEI')}
           >
             <Barcode className="w-4 h-4" />
           </button>
@@ -276,7 +247,7 @@ export const NicClearTracker: React.FC = () => {
                   : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
               }`}
             >
-              {st === 'pending' ? '⏳ Held / Pending' : st === 'cleared' ? '✅ Cleared / Re-SP' : 'All Files'}
+              {st === 'pending' ? t('On hold') : st === 'cleared' ? t('Cleared') : t('All')}
             </button>
           ))}
         </div>
@@ -284,57 +255,52 @@ export const NicClearTracker: React.FC = () => {
 
       {/* Items List */}
       <div className="border border-slate-200 rounded-2xl overflow-hidden divide-y divide-slate-100 text-xs bg-white/70">
-        <div className="bg-slate-50 p-3 flex items-center justify-between font-bold text-slate-700">
-          <span className="w-36">Date & SP No</span>
-          <span className="flex-1 px-4">Customer & Hold Reason</span>
-          <span className="w-44">Device Details</span>
-          <span className="w-28 text-center">Status</span>
-          <span className="w-32 text-right">Actions</span>
+        <div className="hidden md:flex bg-slate-50 p-3 items-center justify-between font-bold text-slate-700">
+          <span className="w-36">{t('Date and SP number')}</span>
+          <span className="flex-1 px-4">{t('Customer and reason')}</span>
+          <span className="w-44">{t('Phone')}</span>
+          <span className="w-28 text-center">{t('Status')}</span>
+          <span className="w-32 text-right">{t('Actions')}</span>
         </div>
 
         {filteredItems.length === 0 ? (
-          <div className="p-10 text-center text-slate-400">
-            No held files in this view.
-          </div>
+          <div className="p-10 text-center text-slate-400">{t('No files found.')}</div>
         ) : (
           filteredItems.map(item => (
-            <div key={`${item.sourceCollection}_${item.id}`} className="p-3.5 flex items-center justify-between hover:bg-slate-50 transition">
+            <div key={`${item.sourceCollection}_${item.id}`} className="p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-2 hover:bg-slate-50 transition">
               <div className="w-36 space-y-0.5">
                 <div className="font-mono font-bold text-slate-900">{item.oldSpNumber}</div>
                 {item.newSpNumber && (
-                  <div className="font-mono text-emerald-700 font-bold text-[11px]">
-                    New SP: {item.newSpNumber}
+                  <div className="font-mono text-emerald-700 font-bold text-[11px]">{t('New SP: {0}', item.newSpNumber)}
                   </div>
                 )}
                 <div className="text-[10px] text-slate-400">{formatDateTime(item.createdAt)}</div>
               </div>
 
-              <div className="flex-1 px-4 space-y-0.5">
+              <div className="flex-1 md:px-4 space-y-0.5">
                 <div className="font-bold text-slate-900">{item.customerName}</div>
-                <div className="font-mono text-slate-500 text-[11px]">
-                  NIC: {item.customerNic} {item.phone ? `• Tel: ${item.phone}` : ''}
+                <div className="font-mono text-slate-500 text-[11px]">{t('NIC: {0} {1}', item.customerNic, item.phone ? t('• Tel: {0}', item.phone) : '')}
                 </div>
-                <div className="p-1 bg-amber-50 border border-amber-200 rounded text-amber-900 text-[11px] font-medium mt-1">
-                  Reason: {item.reason}
+                <div className="p-1 bg-amber-50 border border-amber-200 rounded text-amber-900 text-[11px] font-medium mt-1">{t('Reason: {0}', item.reason)}
                 </div>
               </div>
 
               <div className="w-44 space-y-0.5">
                 <div className="font-bold text-slate-900">{item.model}</div>
-                <div className="font-mono text-slate-500 text-[11px]">IMEI: {item.imei}</div>
+                <div className="font-mono text-slate-500 text-[11px]">{t('IMEI: {0}', item.imei)}</div>
               </div>
 
-              <div className="w-28 text-center">
+              <div className="md:w-28 md:text-center">
                 <span className={`inline-block px-2.5 py-1 rounded-full text-[10px] font-bold ${
                   item.status === 'cleared'
                     ? 'bg-emerald-100 text-emerald-800'
                     : 'bg-amber-100 text-amber-800 border border-amber-300'
                 }`}>
-                  {item.status === 'cleared' ? 'CLEARED' : 'ON HOLD'}
+                  {item.status === 'cleared' ? t('Cleared') : t('On hold')}
                 </span>
               </div>
 
-              <div className="w-32 flex items-center justify-end gap-2">
+              <div className="md:w-32 flex items-center md:justify-end gap-2">
                 {item.status === 'pending' && (
                   <button
                     type="button"
@@ -343,15 +309,13 @@ export const NicClearTracker: React.FC = () => {
                       setNewSpInput('');
                     }}
                     className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-[11px] font-bold shadow-xs transition"
-                  >
-                    Assign New SP
-                  </button>
+                  >{t('Enter new SP')}</button>
                 )}
                 <button
                   type="button"
                   onClick={() => handleDelete(item)}
                   className="p-1 text-slate-400 hover:text-red-600 transition"
-                  title="Delete / Clear Record"
+                  title={t('Delete')}
                 >
                   &times;
                 </button>
@@ -366,7 +330,7 @@ export const NicClearTracker: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
           <form onSubmit={handleSaveNewRequest} className="bg-white rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-base font-bold text-slate-900">Add Held Loan File for NIC Clearance</h3>
+              <h3 className="text-base font-bold text-slate-900">{t('Add a held file')}</h3>
               <button
                 type="button"
                 onClick={() => setIsAddOpen(false)}
@@ -378,7 +342,7 @@ export const NicClearTracker: React.FC = () => {
 
             <div className="space-y-3 text-xs">
               <div>
-                <label className="text-slate-600 font-semibold block mb-1">Customer Full Name *</label>
+                <label className="text-slate-600 font-semibold block mb-1">{t('Customer name *')}</label>
                 <input
                   type="text"
                   required
@@ -391,7 +355,7 @@ export const NicClearTracker: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="text-slate-600 font-semibold block mb-1">Customer NIC *</label>
+                  <label className="text-slate-600 font-semibold block mb-1">{t('Customer NIC *')}</label>
                   <input
                     type="text"
                     required
@@ -402,7 +366,7 @@ export const NicClearTracker: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="text-slate-600 font-semibold block mb-1">Phone Number</label>
+                  <label className="text-slate-600 font-semibold block mb-1">{t('Phone number')}</label>
                   <input
                     type="tel"
                     value={phone}
@@ -415,7 +379,7 @@ export const NicClearTracker: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="text-slate-600 font-semibold block mb-1">Phone Model</label>
+                  <label className="text-slate-600 font-semibold block mb-1">{t('Model')}</label>
                   <input
                     type="text"
                     value={model}
@@ -425,7 +389,7 @@ export const NicClearTracker: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="text-slate-600 font-semibold block mb-1">Old SP / File No</label>
+                  <label className="text-slate-600 font-semibold block mb-1">{t('Old SP number')}</label>
                   <input
                     type="text"
                     value={oldSp}
@@ -437,7 +401,7 @@ export const NicClearTracker: React.FC = () => {
               </div>
 
               <div>
-                <label className="text-slate-600 font-semibold block mb-1">Device IMEI *</label>
+                <label className="text-slate-600 font-semibold block mb-1">{t('IMEI *')}</label>
                 <input
                   type="text"
                   required
@@ -449,7 +413,7 @@ export const NicClearTracker: React.FC = () => {
               </div>
 
               <div>
-                <label className="text-slate-600 font-semibold block mb-1">Hold Reason</label>
+                <label className="text-slate-600 font-semibold block mb-1">{t('Reason')}</label>
                 <textarea
                   rows={2}
                   value={reason}
@@ -464,15 +428,13 @@ export const NicClearTracker: React.FC = () => {
                 type="button"
                 onClick={() => setIsAddOpen(false)}
                 className="px-4 py-2 bg-slate-100 text-slate-700 rounded-xl font-semibold"
-              >
-                Cancel
-              </button>
+              >{t('Cancel')}</button>
               <button
                 type="submit"
                 disabled={isSaving}
                 className="px-5 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold shadow-md transition disabled:opacity-50"
               >
-                {isSaving ? 'Saving...' : 'Add Record'}
+                {isSaving ? t('Saving...') : t('Save')}
               </button>
             </div>
           </form>
@@ -483,13 +445,13 @@ export const NicClearTracker: React.FC = () => {
       {activeClearingItem && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
           <div className="bg-white rounded-3xl p-6 max-w-sm w-full space-y-4 shadow-2xl border border-slate-200">
-            <h3 className="text-base font-bold text-slate-900">Assign New SP Number</h3>
+            <h3 className="text-base font-bold text-slate-900">{t('New SP number')}</h3>
             <p className="text-xs text-slate-500">
-              Customer <strong className="text-slate-800">{activeClearingItem.customerName}</strong> has been cleared. Enter the new SP number issued by finance.
+              <strong className="text-slate-800">{activeClearingItem.customerName}</strong> {t('Enter the new SP number from the finance company.')}
             </p>
 
             <div>
-              <label className="text-xs font-semibold text-slate-700 block mb-1">New SP Number *</label>
+              <label className="text-xs font-semibold text-slate-700 block mb-1">{t('New SP number')}</label>
               <input
                 type="text"
                 required
@@ -505,16 +467,12 @@ export const NicClearTracker: React.FC = () => {
                 type="button"
                 onClick={() => setActiveClearingItem(null)}
                 className="px-4 py-2 bg-slate-100 text-slate-700 rounded-xl font-semibold"
-              >
-                Cancel
-              </button>
+              >{t('Cancel')}</button>
               <button
                 type="button"
                 onClick={handleAssignNewSpAndClear}
                 className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold shadow-md transition"
-              >
-                Clear File & Assign
-              </button>
+              >{t('Save and clear')}</button>
             </div>
           </div>
         </div>
@@ -525,7 +483,7 @@ export const NicClearTracker: React.FC = () => {
         isOpen={isScannerOpen}
         onClose={() => setIsScannerOpen(false)}
         onScanSuccess={(code) => setSearchQuery(code)}
-        title="Scan IMEI to Track NIC Clear File"
+        title={t('Scan IMEI')}
       />
     </div>
   );

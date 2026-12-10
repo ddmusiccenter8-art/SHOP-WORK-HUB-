@@ -1,12 +1,11 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { Building2, Plus, Phone, Mail, MapPin, Percent, Edit2, CheckCircle2, X, Copy, Check, KeyRound, MessageCircle } from 'lucide-react';
-import { db, collection, query, onSnapshot, addDoc, updateDoc, doc, createShopAuthAccount } from '../../services/firebase';
-import type { RegisteredShop, InventoryItem } from '../../types';
+import React, { useState, useMemo } from 'react';
+import { useT } from '../../i18n';
+import { Building2, Plus, Phone, Mail, MapPin, Edit2, CheckCircle2, X, Copy, Check, KeyRound, MessageCircle } from 'lucide-react';
+import { db, collection, addDoc, updateDoc, doc, createShopAuthAccount } from '../../services/firebase';
+import { useBranchSales, useInventory, useShops } from '../../services/liveData';
+import type { RegisteredShop } from '../../types';
 import {
   playSound,
-  normalizeShop,
-  normalizeSaleSubmission,
-  normalizeInventory,
   doesInventoryMatchShop,
   formatLKR,
   DEFAULT_HO_PROFIT_PERCENT,
@@ -15,9 +14,10 @@ import {
 } from '../../utils';
 
 export const ShopDirectory: React.FC = () => {
-  const [shops, setShops] = useState<RegisteredShop[]>([]);
-  const [rawSalesDocs, setRawSalesDocs] = useState<Array<{ id: string; raw: Record<string, unknown> }>>([]);
-  const [inventory, setInventory] = useState<InventoryItem[]>([]);
+  const t = useT();
+  const shops = useShops();
+  const allSales = useBranchSales(shops);
+  const inventory = useInventory();
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [editingShop, setEditingShop] = useState<RegisteredShop | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -32,43 +32,9 @@ export const ShopDirectory: React.FC = () => {
   const [address, setAddress] = useState('');
   const [profitPct, setProfitPct] = useState<number>(DEFAULT_SHOP_OWN_HO_CUT_PERCENT);
   const [hoPct, setHoPct] = useState<number>(DEFAULT_HO_PROFIT_PERCENT);
+  const [lesiPct, setLesiPct] = useState<number>(DEFAULT_HO_PROFIT_PERCENT);
+  const [ownership, setOwnership] = useState<'own' | 'partner' | ''>('');
   const [isSaving, setIsSaving] = useState(false);
-
-  useEffect(() => {
-    const unsub1 = onSnapshot(query(collection(db, 'registered_shops')), (snapshot) => {
-      const items: RegisteredShop[] = [];
-      snapshot.forEach(d => items.push(normalizeShop(d.id, d.data() as Record<string, unknown>)));
-      setShops(items);
-    }, (err) => {
-      console.warn("Shops listener warning:", err.message);
-    });
-
-    const unsub2 = onSnapshot(query(collection(db, 'sales')), (snapshot) => {
-      const list: Array<{ id: string; raw: Record<string, unknown> }> = [];
-      snapshot.forEach(d => list.push({ id: d.id, raw: d.data() as Record<string, unknown> }));
-      setRawSalesDocs(list);
-    }, (err) => {
-      console.warn("Shops sales listener warning:", err.message);
-    });
-
-    const unsub3 = onSnapshot(query(collection(db, 'inventory')), (snapshot) => {
-      const list: InventoryItem[] = [];
-      snapshot.forEach(d => list.push(normalizeInventory(d.id, d.data() as Record<string, unknown>)));
-      setInventory(list);
-    }, (err) => {
-      console.warn("Shops inventory listener warning:", err.message);
-    });
-
-    return () => {
-      unsub1();
-      unsub2();
-      unsub3();
-    };
-  }, []);
-
-  const allSales = useMemo(() => {
-    return rawSalesDocs.map(d => normalizeSaleSubmission(d.id, d.raw, shops));
-  }, [rawSalesDocs, shops]);
 
   // Merge registered_shops with any historical shops discovered in sales
   const mergedShops = useMemo(() => {
@@ -79,7 +45,8 @@ export const ShopDirectory: React.FC = () => {
     });
     allSales.forEach(s => {
       const key = (s.shopId || s.shopName).toLowerCase();
-      if (key && !map.has(key)) {
+      const known = shops.some((shop) => shop.shopName.toLowerCase() === s.shopName.toLowerCase() || shop.id === s.shopId);
+      if (key && !known && !map.has(key)) {
         map.set(key, {
           id: `hist_${key}`,
           shopName: s.shopName,
@@ -89,6 +56,9 @@ export const ShopDirectory: React.FC = () => {
           profitPercentage: DEFAULT_SHOP_OWN_HO_CUT_PERCENT,
           shopOwnPercent: DEFAULT_SHOP_OWN_HO_CUT_PERCENT,
           hoPercent: DEFAULT_HO_PROFIT_PERCENT,
+          lesiPercent: DEFAULT_HO_PROFIT_PERCENT,
+          ownership: 'partner',
+          ownershipSet: true,
           loanCommission: DEFAULT_SHOP_OWN_HO_CUT_PERCENT,
           status: 'active',
           createdAt: '',
@@ -108,6 +78,8 @@ export const ShopDirectory: React.FC = () => {
     setAddress('');
     setProfitPct(DEFAULT_SHOP_OWN_HO_CUT_PERCENT);
     setHoPct(DEFAULT_HO_PROFIT_PERCENT);
+    setLesiPct(DEFAULT_HO_PROFIT_PERCENT);
+    setOwnership('');
   };
 
   const handleSaveShop = async (e: React.FormEvent) => {
@@ -116,17 +88,22 @@ export const ShopDirectory: React.FC = () => {
 
     const cleanEmail = email.trim().toLowerCase();
     if (!editingShop && (!cleanEmail || password.length < 6)) {
-      alert('Please enter a login email and a password with at least 6 characters so this shop can sign in.');
+      alert(t('Please enter a login email and a password with at least 6 characters so this shop can sign in.'));
+      return;
+    }
+
+    if (accountRole === 'shop' && !ownership) {
+      alert(t('Please choose whether this is your own branch or a partner shop.'));
       return;
     }
 
     setIsSaving(true);
     try {
       // Create Firebase Auth login when registering (or if password entered during edit)
-      let authNote = '';
+      let passwordUnchanged = false;
       if (cleanEmail && password.length >= 6) {
         const res = await createShopAuthAccount(cleanEmail, password);
-        if (res.note) authNote = `\n(${res.note})`;
+        passwordUnchanged = !res.created;
       }
 
       const cleanName = shopName.trim();
@@ -142,11 +119,13 @@ export const ShopDirectory: React.FC = () => {
         profitPercentage: profitPct,
         shopOwnPercent: profitPct,
         hoPercent: hoPct,
+        lesiPercent: lesiPct,
+        ...(accountRole === 'shop' ? { ownership } : {}),
         loanCommission: profitPct,
         rateRuleVersion: 'v2',
         role: accountRole,
         isCashier: accountRole === 'headoffice_cashier',
-        status: 'active',
+        status: editingShop?.status ?? 'active',
         updatedAt: Date.now(),
       };
 
@@ -161,12 +140,15 @@ export const ShopDirectory: React.FC = () => {
         });
         playSound('success');
         setIsAddOpen(false);
-        alert(`Shop account created!${authNote}\nLogin Email: ${cleanEmail}`);
+        if (!passwordUnchanged) alert(t('Shop login created: {0}', cleanEmail));
+      }
+      if (passwordUnchanged) {
+        alert(t('{0} already has a login, so its password was NOT changed. The shop details were saved. To change the password, use Firebase Console > Authentication.', cleanEmail));
       }
 
       resetForm();
     } catch (err) {
-      alert('Error saving shop: ' + String(err));
+      alert(t('Could not save: {0}', String(err)));
     } finally {
       setIsSaving(false);
     }
@@ -182,7 +164,12 @@ export const ShopDirectory: React.FC = () => {
     setPhone(shop.phone || '');
     setAddress(shop.address || '');
     setProfitPct(shop.shopOwnPercent ?? shop.profitPercentage ?? DEFAULT_SHOP_OWN_HO_CUT_PERCENT);
-    setHoPct(shop.hoPercent ?? DEFAULT_HO_PROFIT_PERCENT);
+    // An own branch reads as 0%; show normal rates in case it is switched to a partner
+    const isOwn = shop.ownership === 'own';
+    if (isOwn) setProfitPct(DEFAULT_SHOP_OWN_HO_CUT_PERCENT);
+    setHoPct(isOwn ? DEFAULT_HO_PROFIT_PERCENT : shop.hoPercent ?? DEFAULT_HO_PROFIT_PERCENT);
+    setLesiPct(isOwn ? DEFAULT_HO_PROFIT_PERCENT : shop.lesiPercent ?? DEFAULT_HO_PROFIT_PERCENT);
+    setOwnership(shop.ownershipSet ? shop.ownership : '');
   };
 
   const buildShopLoginLink = (shop: RegisteredShop) => {
@@ -244,8 +231,8 @@ export const ShopDirectory: React.FC = () => {
             <Building2 className="w-6 h-6" />
           </div>
           <div>
-            <h2 className="text-lg font-bold text-slate-900">Registered Sub-Shops & Branch Directory</h2>
-            <p className="text-xs text-slate-500">Create branch login accounts, manage profit commissions, and copy shop login links</p>
+            <h2 className="text-lg font-bold text-slate-900">{t('Branches and partner shops')}</h2>
+            <p className="text-xs text-slate-500">{t('Your own branches earn no commission. Partner shops earn the % you set here.')}</p>
           </div>
         </div>
 
@@ -259,16 +246,14 @@ export const ShopDirectory: React.FC = () => {
           className="flex items-center gap-2 px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold transition shadow-sm"
         >
           <Plus className="w-4 h-4" />
-          <span>Register New Shop</span>
+          <span>{t('Add shop')}</span>
         </button>
       </div>
 
       {/* Grid of registered shops */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {mergedShops.length === 0 ? (
-          <div className="col-span-full text-center py-16 text-slate-400 glass-panel rounded-3xl text-sm">
-            No registered sub-shops found. Click &ldquo;Register New Shop&rdquo; to add your first branch.
-          </div>
+          <div className="col-span-full text-center py-16 text-slate-400 glass-panel rounded-3xl text-sm">{t('No shops yet. Add your first branch or partner shop.')}</div>
         ) : (
           mergedShops.map(shop => {
             const shopEmailLow = (shop.email || '').toLowerCase();
@@ -279,7 +264,7 @@ export const ShopDirectory: React.FC = () => {
             const shopLedger = calculateShopLedgerSummary(shopSales, shop);
             const netBalance = shopLedger.netBalancePosition;
             const branchAvailStock = inventory.filter(i =>
-              (i.status === 'Allocated' || i.status === 'Available') && doesInventoryMatchShop(i, shop)
+              (i.status === 'Allocated' || i.status === 'Available') && doesInventoryMatchShop(i, shop, shops)
             ).length;
 
             return (
@@ -287,31 +272,44 @@ export const ShopDirectory: React.FC = () => {
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <span className={`inline-block text-[10px] font-bold uppercase px-2 py-0.5 rounded-md mb-1 ${
-                    shop.isCashier ? 'bg-purple-100 text-purple-700' : 'bg-blue-100 text-blue-700'
+                    shop.isCashier ? 'bg-slate-100 text-slate-700' : !shop.ownershipSet ? 'bg-amber-100 text-amber-800' : shop.ownership === 'own' ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-700'
                   }`}>
-                    {shop.isCashier ? 'POS Cashier' : 'Sub-Branch Shop'}
+                    {shop.isCashier ? t('Cashier login') : !shop.ownershipSet ? t('Type not chosen') : shop.ownership === 'own' ? t('My own branch') : t('Partner shop')}
                   </span>
                   <h3 className="text-base font-bold text-slate-900">{shop.shopName}</h3>
                   {shop.ownerName && shop.ownerName !== shop.shopName && (
-                    <div className="text-xs text-slate-500">Owner: {shop.ownerName}</div>
+                    <div className="text-xs text-slate-500">{t('Owner: {0}', shop.ownerName)}</div>
                   )}
                 </div>
-                <span className="px-2 py-0.5 bg-red-100 text-red-700 rounded-full text-xs font-bold flex items-center gap-0.5 shrink-0">
-                  <Percent className="w-3 h-3" />
-                  <span>{shop.hoPercent ?? DEFAULT_HO_PROFIT_PERCENT}% / {shop.shopOwnPercent ?? shop.profitPercentage ?? DEFAULT_SHOP_OWN_HO_CUT_PERCENT}%</span>
-                </span>
               </div>
+
+              {!shop.isCashier && (
+                <div className="text-xs text-slate-600">
+                  {shop.ownership === 'own' ? (
+                    <span>{t('No commission')}</span>
+                  ) : (
+                    <dl className="space-y-0.5">
+                      <div className="flex justify-between gap-2"><dt>{t('Our stock: shop earns')}</dt><dd className="font-bold text-slate-900">{shop.hoPercent}%</dd></div>
+                      <div className="flex justify-between gap-2"><dt>{t('Lesi Pay phone: shop earns')}</dt><dd className="font-bold text-slate-900">{shop.lesiPercent}%</dd></div>
+                      <div className="flex justify-between gap-2"><dt>{t("Shop's own stock: we keep")}</dt><dd className="font-bold text-slate-900">{shop.shopOwnPercent}%</dd></div>
+                    </dl>
+                  )}
+                  {!shop.ownershipSet && (
+                    <button type="button" onClick={() => openEdit(shop)} className="mt-1 font-bold text-amber-800 underline">{t('Choose: own branch or partner?')}</button>
+                  )}
+                </div>
+              )}
 
               {/* Inter-Shop Financial Position Summary */}
               {!shop.isCashier && (
                 <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 text-[11px]">
                   <div className="p-2 bg-slate-50 rounded-xl">
-                    <div className="text-[10px] text-slate-400 font-semibold">Submissions / Stock</div>
-                    <div className="font-bold text-slate-800">{shopSales.length} Files &bull; {branchAvailStock} In Stock</div>
+                    <div className="text-[10px] text-slate-400 font-semibold">{t('Sales / stock')}</div>
+                    <div className="font-bold text-slate-800">{t('{0} sales • {1} phones', shopSales.length, branchAvailStock)}</div>
                   </div>
                   <div className={`p-2 rounded-xl ${netBalance >= 0 ? 'bg-purple-50 text-purple-900' : 'bg-rose-50 text-rose-900'}`}>
                     <div className="text-[10px] font-semibold">
-                      {netBalance >= 0 ? 'HQ Owes Shop' : 'Due to HQ'}
+                      {netBalance >= 0 ? t('We pay them') : t('They pay us')}
                     </div>
                     <div className="font-bold">{formatLKR(Math.abs(netBalance))}</div>
                   </div>
@@ -341,7 +339,7 @@ export const ShopDirectory: React.FC = () => {
 
               <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
                 <span className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1">
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Active
+                  <CheckCircle2 className="w-3.5 h-3.5" /> {shop.status === 'inactive' ? t('Inactive') : t('Active')}
                 </span>
                 <div className="flex items-center gap-2.5">
                   {shop.email && (
@@ -350,19 +348,19 @@ export const ShopDirectory: React.FC = () => {
                         type="button"
                         onClick={() => handleWhatsAppLoginLink(shop)}
                         className="flex items-center gap-1 px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg font-bold transition"
-                        title={shop.phone ? `Send login link via WhatsApp to ${shop.phone}` : 'Share login link via WhatsApp'}
+                        title={t('Send the login link on WhatsApp')}
                       >
                         <MessageCircle className="w-3.5 h-3.5" />
-                        <span>WhatsApp</span>
+                        <span>{t('WhatsApp')}</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => handleCopyLoginLink(shop)}
                         className="flex items-center gap-1 text-blue-600 hover:text-blue-800 font-semibold transition"
-                        title="Copy direct login link for this shop"
+                        title={t('Copy the login link')}
                       >
                         {copiedId === shop.id ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                        <span>{copiedId === shop.id ? 'Copied!' : 'Copy'}</span>
+                        <span>{copiedId === shop.id ? t('Copied!') : t('Copy')}</span>
                       </button>
                     </>
                   )}
@@ -373,7 +371,7 @@ export const ShopDirectory: React.FC = () => {
                       className="flex items-center gap-1 text-slate-500 hover:text-red-600 font-semibold transition"
                     >
                       <Edit2 className="w-3.5 h-3.5" />
-                      <span>Edit</span>
+                      <span>{t('Edit')}</span>
                     </button>
                   )}
                 </div>
@@ -390,7 +388,7 @@ export const ShopDirectory: React.FC = () => {
           <form onSubmit={handleSaveShop} className="bg-white rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-base font-bold text-slate-900">
-                {editingShop ? 'Edit Shop / Account Details' : 'Register New Shop / Cashier Login'}
+                {editingShop ? t('Edit shop') : t('Add shop or cashier login')}
               </h3>
               <button
                 type="button"
@@ -406,19 +404,19 @@ export const ShopDirectory: React.FC = () => {
 
             <div className="space-y-3 text-xs">
               <div>
-                <label className="text-slate-600 font-semibold block mb-1">Account Role *</label>
+                <label className="text-slate-600 font-semibold block mb-1">{t('Type of login *')}</label>
                 <select
                   value={accountRole}
                   onChange={(e) => setAccountRole(e.target.value as 'shop' | 'headoffice_cashier')}
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm bg-white"
                 >
-                  <option value="shop">Sub-Branch / Partner Shop (Branch Portal)</option>
-                  <option value="headoffice_cashier">Head Office Cashier (POS Billing)</option>
+                  <option value="shop">{t('Branch or partner shop')}</option>
+                  <option value="headoffice_cashier">{t('Main shop cashier')}</option>
                 </select>
               </div>
 
               <div>
-                <label className="text-slate-600 font-semibold block mb-1">Shop / Cashier Name *</label>
+                <label className="text-slate-600 font-semibold block mb-1">{t('Name *')}</label>
                 <input
                   type="text"
                   required
@@ -430,7 +428,7 @@ export const ShopDirectory: React.FC = () => {
               </div>
 
               <div>
-                <label className="text-slate-600 font-semibold block mb-1">Owner / Manager Name</label>
+                <label className="text-slate-600 font-semibold block mb-1">{t('Owner or manager')}</label>
                 <input
                   type="text"
                   value={ownerName}
@@ -441,7 +439,7 @@ export const ShopDirectory: React.FC = () => {
               </div>
 
               <div>
-                <label className="text-slate-600 font-semibold block mb-1">Contact Phone</label>
+                <label className="text-slate-600 font-semibold block mb-1">{t('Phone number')}</label>
                 <input
                   type="tel"
                   value={phone}
@@ -451,9 +449,25 @@ export const ShopDirectory: React.FC = () => {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              {accountRole === 'shop' && (
+                <fieldset className="grid grid-cols-2 gap-2">
+                  <legend className="text-slate-600 font-semibold mb-1">{t('Whose shop is it? *')}</legend>
+                  {(['own', 'partner'] as const).map((kind) => (
+                    <label
+                      key={kind}
+                      className={`p-3 rounded-xl border cursor-pointer ${ownership === kind ? 'border-red-500 bg-red-50' : 'border-slate-300'}`}
+                    >
+                      <input type="radio" name="ownership" checked={ownership === kind} onChange={() => setOwnership(kind)} className="mr-1.5" />
+                      <span className="font-bold text-slate-900">{kind === 'own' ? t('My own branch') : t('Partner shop')}</span>
+                      <span className="block text-slate-500 mt-0.5">{kind === 'own' ? t('No commission. All profit is ours.') : t('Earns the commission below.')}</span>
+                    </label>
+                  ))}
+                </fieldset>
+              )}
+
+              <div className={accountRole === 'shop' && ownership === 'partner' ? 'grid grid-cols-1 sm:grid-cols-3 gap-2 items-end' : 'hidden'}>
                 <div>
-                  <label className="text-slate-600 font-semibold block mb-1">HO Stock Profit (%)</label>
+                  <label className="text-slate-600 font-semibold block mb-1">{t('Our stock: shop earns %')}</label>
                   <input
                     type="number"
                     step="0.1"
@@ -464,7 +478,17 @@ export const ShopDirectory: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="text-slate-600 font-semibold block mb-1">Shop Own HQ Cut (%)</label>
+                  <label className="text-slate-600 font-semibold block mb-1">{t('Lesi Pay phone: shop earns %')}</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={lesiPct}
+                    onChange={(e) => setLesiPct(parseFloat(e.target.value) || 0)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-bold text-emerald-700"
+                  />
+                </div>
+                <div>
+                  <label className="text-slate-600 font-semibold block mb-1">{t("Shop's own stock: we keep %")}</label>
                   <input
                     type="number"
                     step="0.1"
@@ -479,30 +503,30 @@ export const ShopDirectory: React.FC = () => {
               <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 space-y-2.5">
                 <div className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
                   <KeyRound className="w-3.5 h-3.5 text-red-600" />
-                  <span>Shop Login Credentials (Firebase Auth)</span>
+                  <span>{t('Login for this shop')}</span>
                 </div>
                 <div>
-                  <label className="text-slate-600 font-semibold block mb-1">Login Email *</label>
+                  <label className="text-slate-600 font-semibold block mb-1">{t('Login email *')}</label>
                   <input
                     type="email"
                     required
+                    readOnly={Boolean(editingShop?.email)}
+                    title={editingShop?.email ? t('Sales are linked to this email, so it cannot be changed') : undefined}
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="mutur@methmi.com"
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm"
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm read-only:bg-slate-100"
                   />
                 </div>
-                <div>
-                  <label className="text-slate-600 font-semibold block mb-1">
-                    {editingShop ? 'New Password (optional, min 6 chars)' : 'Login Password * (min 6 chars)'}
-                  </label>
+                <div className={editingShop?.email ? 'hidden' : undefined}>
+                  <label className="text-slate-600 font-semibold block mb-1">{t('Password * (at least 6 characters)')}</label>
                   <input
                     type="text"
                     required={!editingShop}
                     minLength={editingShop ? undefined : 6}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder={editingShop ? 'Leave blank to keep existing' : 'e.g. Methmi@2026'}
+                    placeholder={editingShop ? t('Leave blank to keep existing') : t('e.g. Methmi@2026')}
                     className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-mono"
                   />
                 </div>
@@ -510,7 +534,7 @@ export const ShopDirectory: React.FC = () => {
 
               {accountRole === 'shop' && (
                 <div>
-                  <label className="text-slate-600 font-semibold block mb-1">Branch Address / Location</label>
+                  <label className="text-slate-600 font-semibold block mb-1">{t('Address')}</label>
                   <input
                     type="text"
                     value={address}
@@ -530,15 +554,13 @@ export const ShopDirectory: React.FC = () => {
                   setEditingShop(null);
                 }}
                 className="px-4 py-2 bg-slate-100 text-slate-700 rounded-xl font-semibold"
-              >
-                Cancel
-              </button>
+              >{t('Cancel')}</button>
               <button
                 type="submit"
                 disabled={isSaving}
                 className="px-5 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold shadow-md transition disabled:opacity-50"
               >
-                {isSaving ? 'Creating...' : editingShop ? 'Save Changes' : 'Create Shop & Login'}
+                {isSaving ? t('Saving...') : editingShop ? t('Save changes') : t('Create shop and login')}
               </button>
             </div>
           </form>

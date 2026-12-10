@@ -1,4 +1,4 @@
-const CACHE_NAME = 'methmi-hub-v2';
+const CACHE_NAME = 'methmi-hub-v3';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

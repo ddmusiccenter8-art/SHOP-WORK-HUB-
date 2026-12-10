@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
+import { useT } from '../../i18n';
 import {
   Users,
   Plus,
@@ -11,16 +12,17 @@ import {
 import {
   db,
   collection,
-  query,
-  onSnapshot,
   addDoc,
   updateDoc,
   deleteDoc,
   doc,
   writeBatch
 } from '../../services/firebase';
-import type { StaffProfile, SaleSubmission, MainShopSale } from '../../types';
-import { formatLKR, formatDateTime, playSound, normalizeSaleSubmission, normalizeMainShopSale } from '../../utils';
+import { useBranchSales, useMainSales, useShops, useStaffProfiles } from '../../services/liveData';
+import type { StaffProfile } from '../../types';
+import { formatLKR, formatDateTime, playSound } from '../../utils';
+import { isDayInRange, localDateStr, useToday } from '../../utils/dates';
+import { effectiveStaffFee } from '../../utils/profit';
 
 interface StaffActivationRecord {
   id: string;
@@ -35,10 +37,15 @@ interface StaffActivationRecord {
   paidAt?: string;
 }
 
+const RANGE_LABELS = { all: 'All time', today: 'Today', week: 'Last 7 days', month: 'This month' } as const;
+
 export const StaffManager: React.FC = () => {
-  const [staffProfiles, setStaffProfiles] = useState<StaffProfile[]>([]);
-  const [sales, setSales] = useState<SaleSubmission[]>([]);
-  const [mainSales, setMainSales] = useState<MainShopSale[]>([]);
+  const t = useT();
+  const staffProfiles = useStaffProfiles();
+  const shops = useShops();
+  const sales = useBranchSales(shops);
+  const mainSales = useMainSales();
+  const today = useToday();
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [dateFilter, setDateFilter] = useState<'all' | 'today' | 'week' | 'month'>('all');
   const [selectedStaff, setSelectedStaff] = useState<StaffProfile | null>(null);
@@ -50,38 +57,6 @@ export const StaffManager: React.FC = () => {
   const [phone, setPhone] = useState('');
   const [defaultFee, setDefaultFee] = useState<number>(500);
   const [isSaving, setIsSaving] = useState(false);
-
-  useEffect(() => {
-    const unsub1 = onSnapshot(query(collection(db, 'staff_profiles')), (snapshot) => {
-      const items: StaffProfile[] = [];
-      snapshot.forEach(d => items.push({ id: d.id, ...d.data() } as StaffProfile));
-      setStaffProfiles(items);
-    }, (err) => {
-      console.warn("Staff profiles listener warning:", err.message);
-    });
-
-    const unsub2 = onSnapshot(query(collection(db, 'sales')), (snapshot) => {
-      const items: SaleSubmission[] = [];
-      snapshot.forEach(d => items.push(normalizeSaleSubmission(d.id, d.data() as Record<string, unknown>)));
-      setSales(items);
-    }, (err) => {
-      console.warn("Staff sales listener warning:", err.message);
-    });
-
-    const unsub3 = onSnapshot(query(collection(db, 'main_shop_sales')), (snapshot) => {
-      const items: MainShopSale[] = [];
-      snapshot.forEach(d => items.push(normalizeMainShopSale(d.id, d.data() as Record<string, unknown>)));
-      setMainSales(items);
-    }, (err) => {
-      console.warn("Staff main_shop_sales listener warning:", err.message);
-    });
-
-    return () => {
-      unsub1();
-      unsub2();
-      unsub3();
-    };
-  }, []);
 
   // Merge explicitly registered staff_profiles with staff names discovered in historical main_shop_sales & sales
   const mergedStaffList = useMemo(() => {
@@ -112,19 +87,7 @@ export const StaffManager: React.FC = () => {
 
   // Unified activation records across main_shop_sales & sales
   const allActivations = useMemo(() => {
-    const now = new Date();
-    const todayStr = now.toISOString().split('T')[0];
-    const weekAgo = new Date(now);
-    weekAgo.setDate(weekAgo.getDate() - 7);
-    const monthPrefix = todayStr.slice(0, 7);
-
-    const matchesDate = (d: string) => {
-      if (dateFilter === 'all') return true;
-      if (dateFilter === 'today') return d === todayStr;
-      if (dateFilter === 'week') return new Date(d) >= weekAgo;
-      if (dateFilter === 'month') return d.startsWith(monthPrefix);
-      return true;
-    };
+    const matchesDate = (d: string) => isDayInRange(d, dateFilter, today);
 
     const records: StaffActivationRecord[] = [];
     mainSales.forEach(m => {
@@ -139,7 +102,7 @@ export const StaffManager: React.FC = () => {
         model: m.items?.[0]?.model || '-',
         imei: m.items?.[0]?.imei || '-',
         dateStr: d,
-        fee: Number(m.staffFee) || 0,
+        fee: effectiveStaffFee(m, staffProfiles),
         paid: Boolean(m.staffPaid),
         paidAt: m.staffPaidAt,
       });
@@ -147,7 +110,7 @@ export const StaffManager: React.FC = () => {
 
     sales.forEach(s => {
       if (!s.staffName) return;
-      const d = s.originalDate || s.systemDate?.split('T')[0] || '';
+      const d = s.originalDate || localDateStr(s.timestampMs);
       if (!matchesDate(d)) return;
       records.push({
         id: s.id,
@@ -157,26 +120,26 @@ export const StaffManager: React.FC = () => {
         model: s.model,
         imei: s.imei,
         dateStr: d,
-        fee: Number(s.staffFee) || 0,
+        fee: effectiveStaffFee(s, staffProfiles),
         paid: Boolean(s.staffPaid),
         paidAt: s.staffPaidAt,
       });
     });
 
     return records;
-  }, [mainSales, sales, dateFilter]);
+  }, [mainSales, sales, dateFilter, staffProfiles, today]);
 
   // Duplicate IMEI detection across main_shop_sales + sales
   const duplicateSales = useMemo(() => {
     const imeiMap = new Map<string, Array<{ id: string; collectionName: 'sales' | 'main_shop_sales'; imei: string; label: string }>>();
     const addEntry = (id: string, col: 'sales' | 'main_shop_sales', imei: string, label: string) => {
-      if (!imei) return;
+      if (!/\d{6,}/.test(imei)) return;
       const arr = imeiMap.get(imei) || [];
       arr.push({ id, collectionName: col, imei, label });
       imeiMap.set(imei, arr);
     };
-    sales.forEach(s => addEntry(s.id, 'sales', s.imei, `${s.customerName} (${s.shopName})`));
-    mainSales.forEach(m => addEntry(m.id, 'main_shop_sales', m.items?.[0]?.imei || '', `${m.customerName} (Main Shop)`));
+    sales.filter(s => s.status !== 'rejected').forEach(s => addEntry(s.id, 'sales', s.imei, `${s.customerName} (${s.shopName}, ${s.originalDate || localDateStr(s.timestampMs)})`));
+    mainSales.forEach(m => m.items.forEach(it => addEntry(m.id, 'main_shop_sales', it.imei, `${m.customerName} (Main shop, ${m.date})`)));
 
     const dupes: Array<{ id: string; collectionName: 'sales' | 'main_shop_sales'; imei: string; label: string }> = [];
     imeiMap.forEach(arr => {
@@ -195,7 +158,7 @@ export const StaffManager: React.FC = () => {
         name: name.trim(),
         initials: initials.trim() || name.slice(0, 2).toUpperCase(),
         phone: phone.trim(),
-        defaultFee: defaultFee || 500,
+        defaultFee: defaultFee || 0,
         active: true,
       });
       playSound('success');
@@ -205,7 +168,7 @@ export const StaffManager: React.FC = () => {
       setDefaultFee(500);
       setIsAddOpen(false);
     } catch (err) {
-      alert('Error saving staff: ' + String(err));
+      alert(t('Could not save: {0}', String(err)));
     } finally {
       setIsSaving(false);
     }
@@ -213,15 +176,15 @@ export const StaffManager: React.FC = () => {
 
   const handleDeleteStaff = async (id: string, staffName: string) => {
     if (id.startsWith('auto_')) {
-      alert(`${staffName} is auto-discovered from existing sales records.`);
+      alert(t('{0} comes from existing sales and has no profile to delete.', staffName));
       return;
     }
-    if (!window.confirm(`Delete staff profile for ${staffName}?`)) return;
+    if (!window.confirm(t('Delete staff profile for {0}?', staffName))) return;
     try {
       await deleteDoc(doc(db, 'staff_profiles', id));
       playSound('beep');
     } catch (err) {
-      alert('Error deleting staff: ' + String(err));
+      alert(t('Delete failed: {0}', String(err)));
     }
   };
 
@@ -231,10 +194,13 @@ export const StaffManager: React.FC = () => {
         staffPaid: true,
         staffPaymentStatus: 'Paid',
         staffPaidAt: new Date().toISOString(),
+        // Keep the amount that was paid, even if the normal fee changes later
+        staffFee: rec.fee,
+        staffFeeSet: true,
       });
       playSound('success');
     } catch (err) {
-      alert('Error marking paid: ' + String(err));
+      alert(t('Could not save: {0}', String(err)));
     }
   };
 
@@ -243,22 +209,27 @@ export const StaffManager: React.FC = () => {
       r => r.staffName.toLowerCase() === staff.name.toLowerCase() && !r.paid
     );
     if (unpaid.length === 0) return;
-    if (!window.confirm(`Mark all ${unpaid.length} pending activation fees for ${staff.name} as PAID?`)) return;
+    const total = unpaid.reduce((sum, r) => sum + r.fee, 0);
+    if (!window.confirm(t('Mark {0} sales for {1} as paid? Total {2}', unpaid.length, staff.name, formatLKR(total)))) return;
 
     try {
-      const batch = writeBatch(db);
       const now = new Date().toISOString();
-      unpaid.forEach(r => {
-        batch.update(doc(db, r.collectionName, r.id), {
-          staffPaid: true,
-          staffPaymentStatus: 'Paid',
-          staffPaidAt: now,
+      for (let i = 0; i < unpaid.length; i += 400) {
+        const batch = writeBatch(db);
+        unpaid.slice(i, i + 400).forEach((r) => {
+          batch.update(doc(db, r.collectionName, r.id), {
+            staffPaid: true,
+            staffPaymentStatus: 'Paid',
+            staffPaidAt: now,
+            staffFee: r.fee,
+            staffFeeSet: true,
+          });
         });
-      });
-      await batch.commit();
+        await batch.commit();
+      }
       playSound('success');
     } catch (err) {
-      alert('Bulk pay error: ' + String(err));
+      alert(t('Could not save: {0}', String(err)));
     }
   };
 
@@ -271,8 +242,8 @@ export const StaffManager: React.FC = () => {
             <Users className="w-6 h-6" />
           </div>
           <div>
-            <h2 className="text-lg font-bold text-slate-900">Activator Staff & Commission Profiles</h2>
-            <p className="text-xs text-slate-500">Auto-discovers historical activators from sales & tracks paid vs pending fees</p>
+            <h2 className="text-lg font-bold text-slate-900">{t('Staff and their fees')}</h2>
+            <p className="text-xs text-slate-500">{t('Fees for each sale, and what is still to be paid')}</p>
           </div>
         </div>
 
@@ -287,7 +258,7 @@ export const StaffManager: React.FC = () => {
                   dateFilter === df ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {df}
+                {t(RANGE_LABELS[df])}
               </button>
             ))}
           </div>
@@ -299,7 +270,7 @@ export const StaffManager: React.FC = () => {
               className="flex items-center gap-1.5 px-3 py-2 bg-amber-100 text-amber-800 border border-amber-300 rounded-xl text-xs font-bold hover:bg-amber-200 transition"
             >
               <AlertTriangle className="w-4 h-4" />
-              <span>{duplicateSales.length} Duplicate IMEIs</span>
+              <span>{t('{0} sales share an IMEI', duplicateSales.length)}</span>
             </button>
           )}
 
@@ -309,7 +280,7 @@ export const StaffManager: React.FC = () => {
             className="flex items-center gap-2 px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold transition shadow-sm"
           >
             <Plus className="w-4 h-4" />
-            <span>Add New Activator</span>
+            <span>{t('Add staff member')}</span>
           </button>
         </div>
       </div>
@@ -317,41 +288,39 @@ export const StaffManager: React.FC = () => {
       {/* Staff Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {mergedStaffList.length === 0 ? (
-          <div className="col-span-full text-center py-16 text-slate-400 glass-panel rounded-3xl text-sm">
-            No activator staff profiles found. Click &ldquo;Add New Activator&rdquo; to register staff.
-          </div>
+          <div className="col-span-full text-center py-16 text-slate-400 glass-panel rounded-3xl text-sm">{t('No staff yet. Add your first staff member.')}</div>
         ) : (
           mergedStaffList.map(staff => {
             const staffRecs = allActivations.filter(r => r.staffName.toLowerCase() === staff.name.toLowerCase());
-            const paidFee = staffRecs.filter(r => r.paid).reduce((acc, r) => acc + (r.fee || staff.defaultFee || 0), 0);
-            const pendingFee = staffRecs.filter(r => !r.paid).reduce((acc, r) => acc + (r.fee || staff.defaultFee || 0), 0);
+            const paidFee = staffRecs.filter(r => r.paid).reduce((acc, r) => acc + r.fee, 0);
+            const pendingFee = staffRecs.filter(r => !r.paid).reduce((acc, r) => acc + r.fee, 0);
 
             return (
               <div key={staff.id} className="glass-card p-5 rounded-2xl space-y-3 relative">
                 <div className="flex items-start justify-between">
                   <div>
                     <h3 className="text-base font-bold text-slate-900">{staff.name}</h3>
-                    <div className="text-xs text-slate-500 font-mono">Initials: {staff.initials}</div>
-                    {staff.phone && <div className="text-xs text-slate-500 mt-0.5">Tel: {staff.phone}</div>}
+                    <div className="text-xs text-slate-500 font-mono">{t('Initials: {0}', staff.initials)}</div>
+                    {staff.phone && <div className="text-xs text-slate-500 mt-0.5">{t('Tel: {0}', staff.phone)}</div>}
                   </div>
                   <span className="px-2.5 py-1 bg-slate-100 text-slate-700 font-bold rounded-lg text-xs">
-                    {staff.defaultFee > 0 ? `Fee: Rs. ${staff.defaultFee}` : 'Per Sale'}
+                    {staff.defaultFee > 0 ? t('Fee per sale: Rs. {0}', staff.defaultFee) : t('No normal fee')}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 text-xs">
                   <div className="p-2 bg-slate-50 rounded-xl">
-                    <div className="text-[10px] text-slate-400 uppercase font-semibold">Sales</div>
+                    <div className="text-[10px] text-slate-400 uppercase font-semibold">{t('Sales')}</div>
                     <div className="text-sm font-bold text-slate-800">{staffRecs.length}</div>
                   </div>
 
                   <div className="p-2 bg-amber-50 rounded-xl">
-                    <div className="text-[10px] text-amber-700 uppercase font-semibold">Pending</div>
+                    <div className="text-[10px] text-amber-700 uppercase font-semibold">{t('Pending')}</div>
                     <div className="text-xs font-bold text-amber-800">{formatLKR(pendingFee)}</div>
                   </div>
 
                   <div className="p-2 bg-emerald-50 rounded-xl">
-                    <div className="text-[10px] text-emerald-700 uppercase font-semibold">Paid</div>
+                    <div className="text-[10px] text-emerald-700 uppercase font-semibold">{t('Paid')}</div>
                     <div className="text-xs font-bold text-emerald-800">{formatLKR(paidFee)}</div>
                   </div>
                 </div>
@@ -362,17 +331,13 @@ export const StaffManager: React.FC = () => {
                       type="button"
                       onClick={() => setSelectedStaff(staff)}
                       className="px-2.5 py-1 bg-slate-900 text-white rounded-lg font-semibold hover:bg-slate-800 transition"
-                    >
-                      View History
-                    </button>
+                    >{t('View sales')}</button>
                     {pendingFee > 0 && (
                       <button
                         type="button"
                         onClick={() => handleBulkPayStaff(staff)}
                         className="px-2.5 py-1 bg-emerald-600 text-white rounded-lg font-bold hover:bg-emerald-700 transition"
-                      >
-                        Pay All
-                      </button>
+                      >{t('Mark all paid')}</button>
                     )}
                   </div>
                   {!staff.id.startsWith('auto_') && (
@@ -380,7 +345,7 @@ export const StaffManager: React.FC = () => {
                       type="button"
                       onClick={() => handleDeleteStaff(staff.id, staff.name)}
                       className="text-slate-400 hover:text-red-600 transition p-1"
-                      title="Delete Staff"
+                      title={t('Delete')}
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -398,8 +363,8 @@ export const StaffManager: React.FC = () => {
           <div className="bg-white rounded-3xl p-6 max-w-2xl w-full max-h-[80vh] flex flex-col space-y-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
-                <h3 className="text-base font-bold text-slate-900">{selectedStaff.name} — Activation History</h3>
-                <p className="text-xs text-slate-500">Filter: {dateFilter.toUpperCase()}</p>
+                <h3 className="text-base font-bold text-slate-900">{selectedStaff.name}</h3>
+                <p className="text-xs text-slate-500">{t(RANGE_LABELS[dateFilter])}</p>
               </div>
               <button type="button" onClick={() => setSelectedStaff(null)} className="p-1 text-slate-400 hover:text-slate-700">
                 <X className="w-5 h-5" />
@@ -413,25 +378,23 @@ export const StaffManager: React.FC = () => {
                   <div key={`${r.collectionName}_${r.id}`} className="py-2.5 flex items-center justify-between gap-3">
                     <div>
                       <div className="font-bold text-slate-900">{r.customerName} &bull; {r.model}</div>
-                      <div className="font-mono text-[11px] text-slate-500">IMEI: {r.imei} &bull; {r.dateStr}</div>
+                      <div className="font-mono text-[11px] text-slate-500">{t('IMEI: {0} • {1}', r.imei, r.dateStr)}</div>
                       {r.paidAt && (
-                        <div className="text-[10px] text-emerald-700">Paid on: {formatDateTime(r.paidAt)}</div>
+                        <div className="text-[10px] text-emerald-700">{t('Paid on: {0}', formatDateTime(r.paidAt))}</div>
                       )}
                     </div>
                     <div className="flex items-center gap-3">
-                      <span className="font-bold text-slate-800">{formatLKR(r.fee || selectedStaff.defaultFee)}</span>
+                      <span className="font-bold text-slate-800">{formatLKR(r.fee)}</span>
                       {r.paid ? (
                         <span className="flex items-center gap-1 px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-full text-[10px] font-bold">
-                          <CheckCircle2 className="w-3 h-3" /> Paid
-                        </span>
+                          <CheckCircle2 className="w-3 h-3" />{' '}{t('Paid')}</span>
                       ) : (
                         <button
                           type="button"
                           onClick={() => handleMarkSingleFeePaid(r)}
                           className="flex items-center gap-1 px-2.5 py-1 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-[10px] font-bold"
                         >
-                          <Clock className="w-3 h-3" /> Mark Paid
-                        </button>
+                          <Clock className="w-3 h-3" />{' '}{t('Mark paid')}</button>
                       )}
                     </div>
                   </div>
@@ -448,7 +411,7 @@ export const StaffManager: React.FC = () => {
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2 text-amber-700 font-bold text-base">
                 <AlertTriangle className="w-5 h-5" />
-                <span>Duplicate IMEI Sales Detected ({duplicateSales.length})</span>
+                <span>{t('Sales that share an IMEI ({0})', duplicateSales.length)}</span>
               </div>
               <button type="button" onClick={() => setShowDupesModal(false)} className="p-1 text-slate-400 hover:text-slate-700">
                 <X className="w-5 h-5" />
@@ -458,21 +421,24 @@ export const StaffManager: React.FC = () => {
               {duplicateSales.map(d => (
                 <div key={`${d.collectionName}_${d.id}`} className="py-2.5 flex items-center justify-between">
                   <div>
-                    <div className="font-mono font-bold text-red-600">IMEI: {d.imei}</div>
-                    <div className="text-slate-700">{d.label} ({d.collectionName})</div>
+                    <div className="font-mono font-bold text-red-600">{t('IMEI: {0}', d.imei)}</div>
+                    <div className="text-slate-700">{d.label}</div>
                   </div>
                   <button
                     type="button"
                     onClick={async () => {
-                      if (window.confirm(`Delete duplicate entry (${d.imei})?`)) {
+                      const remaining = duplicateSales.filter((x) => x.imei === d.imei).length;
+                      if (remaining < 2 || !window.confirm(t('Delete this sale (IMEI {0})? The other sale with this IMEI stays.', d.imei))) return;
+                      try {
+                        // The phone stays marked as sold: the other sale still has it
                         await deleteDoc(doc(db, d.collectionName, d.id));
                         playSound('beep');
+                      } catch (err) {
+                        alert(t('Delete failed: {0}', String(err)));
                       }
                     }}
                     className="px-2.5 py-1 bg-red-100 text-red-700 hover:bg-red-200 rounded-lg font-bold"
-                  >
-                    Remove Duplicate
-                  </button>
+                  >{t('Delete this one')}</button>
                 </div>
               ))}
             </div>
@@ -485,7 +451,7 @@ export const StaffManager: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
           <form onSubmit={handleSaveStaff} className="bg-white rounded-3xl p-6 max-w-sm w-full space-y-4 shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-base font-bold text-slate-900">Add New Activator Staff</h3>
+              <h3 className="text-base font-bold text-slate-900">{t('Add staff member')}</h3>
               <button
                 type="button"
                 onClick={() => setIsAddOpen(false)}
@@ -497,7 +463,7 @@ export const StaffManager: React.FC = () => {
 
             <div className="space-y-3 text-xs">
               <div>
-                <label className="text-slate-600 font-semibold block mb-1">Full Name *</label>
+                <label className="text-slate-600 font-semibold block mb-1">{t('Name *')}</label>
                 <input
                   type="text"
                   required
@@ -510,7 +476,7 @@ export const StaffManager: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="text-slate-600 font-semibold block mb-1">Initials</label>
+                  <label className="text-slate-600 font-semibold block mb-1">{t('Initials')}</label>
                   <input
                     type="text"
                     value={initials}
@@ -521,7 +487,7 @@ export const StaffManager: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="text-slate-600 font-semibold block mb-1">Default Fee (LKR)</label>
+                  <label className="text-slate-600 font-semibold block mb-1">{t('Fee per sale (LKR)')}</label>
                   <input
                     type="number"
                     value={defaultFee}
@@ -533,7 +499,7 @@ export const StaffManager: React.FC = () => {
               </div>
 
               <div>
-                <label className="text-slate-600 font-semibold block mb-1">Contact Phone</label>
+                <label className="text-slate-600 font-semibold block mb-1">{t('Phone number')}</label>
                 <input
                   type="tel"
                   value={phone}
@@ -549,15 +515,13 @@ export const StaffManager: React.FC = () => {
                 type="button"
                 onClick={() => setIsAddOpen(false)}
                 className="px-4 py-2 bg-slate-100 text-slate-700 rounded-xl font-semibold"
-              >
-                Cancel
-              </button>
+              >{t('Cancel')}</button>
               <button
                 type="submit"
                 disabled={isSaving}
                 className="px-5 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold shadow-md transition disabled:opacity-50"
               >
-                {isSaving ? 'Saving...' : 'Add Activator'}
+                {isSaving ? t('Saving...') : t('Add staff member')}
               </button>
             </div>
           </form>

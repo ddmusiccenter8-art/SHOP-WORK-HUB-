@@ -7,7 +7,7 @@ import {
   Store,
   Users,
   FileCheck2,
-  TrendingUp,
+  LayoutDashboard,
   LogOut,
   UserCircle2
 } from 'lucide-react';
@@ -18,14 +18,22 @@ import { CashierPos } from './components/pos/CashierPos';
 import { InventoryManager } from './components/inventory/InventoryManager';
 import { BranchDashboard } from './components/branch/BranchDashboard';
 import { AdminSubmissionsManager } from './components/admin/AdminSubmissionsManager';
-import { MainProfitDashboard } from './components/admin/MainProfitDashboard';
+import { OwnerDashboard } from './components/admin/OwnerDashboard';
 import { ShopDirectory } from './components/admin/ShopDirectory';
 import { StaffManager } from './components/staff/StaffManager';
 import { NicClearTracker } from './components/nic/NicClearTracker';
+import { LanguageSwitcher } from './components/layout/LanguageSwitcher';
+import { ConnectionNotice } from './components/layout/ConnectionNotice';
+import { stopLiveData } from './services/liveData';
+import { useT } from './i18n';
 
-type ActiveTab = 'pos' | 'inventory' | 'branch' | 'submissions' | 'profit' | 'shops' | 'staff' | 'nic';
+export type ActiveTab = 'pos' | 'inventory' | 'branch' | 'submissions' | 'profit' | 'shops' | 'staff' | 'nic';
+
+const homeTabFor = (role: AuthUser['role']): ActiveTab =>
+  role === 'shop' ? 'branch' : role === 'admin' ? 'profit' : 'pos';
 
 export const App: React.FC = () => {
+  const t = useT();
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [activeTab, setActiveTab] = useState<ActiveTab>('pos');
   const [isInitializing, setIsInitializing] = useState(true);
@@ -35,7 +43,10 @@ export const App: React.FC = () => {
       if (firebaseUser) {
         const resolved = await resolveAuthUser(firebaseUser);
         setCurrentUser(resolved);
-        setActiveTab(resolved.role === 'shop' ? 'branch' : 'pos');
+        setActiveTab(homeTabFor(resolved.role));
+      } else {
+        setCurrentUser((prev) => (prev?.uid === 'dev-user-123' ? prev : null));
+        stopLiveData();
       }
       setIsInitializing(false);
     });
@@ -44,10 +55,11 @@ export const App: React.FC = () => {
 
   const handleLoginSuccess = (u: AuthUser) => {
     setCurrentUser(u);
-    setActiveTab(u.role === 'shop' ? 'branch' : 'pos');
+    setActiveTab(homeTabFor(u.role));
   };
 
   const handleLogout = async () => {
+    stopLiveData();
     try {
       await signOut(auth);
       setCurrentUser(null);
@@ -59,18 +71,18 @@ export const App: React.FC = () => {
   // Filter Navigation Items based on authenticated role
   const navItems = useMemo(() => {
     const allItems = [
-      { id: 'pos' as const, label: 'Cashier POS', icon: Smartphone, roles: ['admin', 'cashier'] },
-      { id: 'profit' as const, label: 'Profit & Analytics', icon: TrendingUp, roles: ['admin'] },
-      { id: 'inventory' as const, label: 'Inventory Catalog', icon: Package, roles: ['admin', 'cashier'] },
-      { id: 'branch' as const, label: 'Branch Portal', icon: Building2, roles: ['admin', 'shop'] },
-      { id: 'submissions' as const, label: 'HQ Submissions', icon: ClipboardCheck, roles: ['admin'] },
-      { id: 'shops' as const, label: 'Shops Directory', icon: Store, roles: ['admin'] },
-      { id: 'staff' as const, label: 'Staff Profiles', icon: Users, roles: ['admin'] },
-      { id: 'nic' as const, label: 'NIC Clearance', icon: FileCheck2, roles: ['admin'] },
+      { id: 'profit' as const, label: t('Dashboard'), icon: LayoutDashboard, roles: ['admin'] },
+      { id: 'pos' as const, label: t('New Sale (POS)'), icon: Smartphone, roles: ['admin', 'cashier'] },
+      { id: 'submissions' as const, label: t('Branch Sales'), icon: ClipboardCheck, roles: ['admin'] },
+      { id: 'inventory' as const, label: t('Stock'), icon: Package, roles: ['admin', 'cashier'] },
+      { id: 'branch' as const, label: t('Branch Portal'), icon: Building2, roles: ['admin', 'shop'] },
+      { id: 'shops' as const, label: t('Shops & Commission'), icon: Store, roles: ['admin'] },
+      { id: 'staff' as const, label: t('Staff'), icon: Users, roles: ['admin'] },
+      { id: 'nic' as const, label: t('NIC Clearance'), icon: FileCheck2, roles: ['admin'] },
     ];
     if (!currentUser) return [];
     return allItems.filter(item => item.roles.includes(currentUser.role));
-  }, [currentUser]);
+  }, [currentUser, t]);
 
   if (isInitializing) {
     return (
@@ -95,18 +107,19 @@ export const App: React.FC = () => {
               <div className="w-9 h-9 bg-red-600 text-white rounded-xl flex items-center justify-center font-bold text-lg shadow-md shadow-red-500/20">
                 M
               </div>
-              <div>
+              <div className="hidden min-[400px]:block">
                 <div className="font-bold text-slate-900 text-sm leading-tight">METHMI WORK HUB</div>
                 <div className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Enterprise Edition</div>
               </div>
             </div>
 
-            <div className="flex items-center gap-3 shrink-0">
-              <div className="flex items-center gap-2 text-right">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+              <LanguageSwitcher />
+              <div className="hidden sm:flex items-center gap-2 text-right">
                 <UserCircle2 className="w-7 h-7 text-slate-400" />
                 <div>
                   <div className="text-xs font-bold text-slate-900">{currentUser.displayName || currentUser.email}</div>
-                  <div className="text-[10px] text-red-600 font-bold uppercase">{currentUser.role}</div>
+                  <div className="text-[10px] text-red-600 font-bold ">{currentUser.role === 'admin' ? t('Owner / Admin') : currentUser.role === 'cashier' ? t('Cashier') : t('Branch')}</div>
                 </div>
               </div>
 
@@ -165,8 +178,9 @@ export const App: React.FC = () => {
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-6 lg:p-8 overflow-x-hidden">
+        <ConnectionNotice />
         {activeTab === 'pos' && <CashierPos cashierName={currentUser.displayName || 'Cashier'} />}
-        {activeTab === 'profit' && <MainProfitDashboard />}
+        {activeTab === 'profit' && <OwnerDashboard onNavigate={setActiveTab} />}
         {activeTab === 'inventory' && <InventoryManager />}
         {activeTab === 'branch' && (
           <BranchDashboard

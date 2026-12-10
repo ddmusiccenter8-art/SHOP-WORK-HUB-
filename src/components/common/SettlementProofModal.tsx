@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useT } from '../../i18n';
 import {
   X,
   Upload,
@@ -7,7 +8,6 @@ import {
   Image as ImageIcon,
   Trash2,
   Send,
-  CalendarClock,
   ZoomIn,
   ShieldCheck,
   AlertCircle,
@@ -18,7 +18,8 @@ import {
   formatDateTime,
   formatLKR,
   isCashSaleSubmission,
-  isHeadOfficeStockSale,
+  cashSaleDue,
+  getStockSource,
   playSound,
 } from '../../utils';
 import {
@@ -26,6 +27,8 @@ import {
   dispatchSettlementProof,
   loadSettlementReceiptImage,
 } from '../../services/settlementReceipts';
+
+import { SaleStatusBadge } from './SaleStatusBadge';
 
 interface SettlementProofModalProps {
   sale: SaleSubmission | null;
@@ -40,6 +43,7 @@ export const SettlementProofModal: React.FC<SettlementProofModalProps> = ({
   expectedSettlement,
   onClose,
 }) => {
+  const t = useT();
   const [settledAmount, setSettledAmount] = useState<number>(0);
   const [referenceText, setReferenceText] = useState('');
   const [receiptPreview, setReceiptPreview] = useState<string | null>(null);
@@ -59,7 +63,7 @@ export const SettlementProofModal: React.FC<SettlementProofModalProps> = ({
       sale.settledAmount !== undefined
         ? sale.settledAmount
         : isCash
-        ? Number(sale.headOfficeDue ?? Math.max(0, (sale.cashSalePrice || sale.mrp) - (sale.shopCommission || 0)))
+        ? cashSaleDue(sale)
         : expectedSettlement;
 
     setSettledAmount(defaultAmt);
@@ -84,7 +88,8 @@ export const SettlementProofModal: React.FC<SettlementProofModalProps> = ({
   if (!sale) return null;
 
   const isCash = isCashSaleSubmission(sale);
-  const isHO = isHeadOfficeStockSale(sale);
+  const source = getStockSource(sale);
+  const cashHeld = !isCash && source !== 'Shop' ? (Number(sale.downPayment) || 0) + (Number(sale.docFee ?? sale.document) || 0) : 0;
   const stage = sale.workflowStage || (sale.status === 'paid' ? 'completed' : 'pending');
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -99,7 +104,7 @@ export const SettlementProofModal: React.FC<SettlementProofModalProps> = ({
       setNewReceiptUploaded(true);
       setRemoveExistingReceipt(false);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to process receipt image.');
+      setErrorMsg(err instanceof Error ? err.message : t('Could not read the photo.'));
     } finally {
       setIsCompressing(false);
       e.target.value = '';
@@ -113,7 +118,7 @@ export const SettlementProofModal: React.FC<SettlementProofModalProps> = ({
     const hasPhoto = Boolean(receiptPreview && !removeExistingReceipt);
     const hasRef = referenceText.trim().length > 0;
     if (!hasPhoto && !hasRef) {
-      setErrorMsg('Please attach a Bank Receipt Photo or enter a Bank Transfer Reference / Note before sending.');
+      setErrorMsg(t('Please add a photo of the bank slip, or type a reference or note.'));
       return;
     }
 
@@ -150,14 +155,6 @@ export const SettlementProofModal: React.FC<SettlementProofModalProps> = ({
     }
   };
 
-  const autoDeleteDateStr = sale.autoDeleteAt
-    ? new Date(sale.autoDeleteAt).toLocaleDateString('en-GB', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-      })
-    : null;
-
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
@@ -172,23 +169,9 @@ export const SettlementProofModal: React.FC<SettlementProofModalProps> = ({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-base font-bold text-slate-900">
-                {mode === 'admin' ? 'Head Office Settlement & Bank Slip' : 'Settlement Receipt & Confirmation'}
+                {mode === 'admin' ? t('Settle this sale') : t('Payment from main shop')}
               </h3>
-              <span
-                className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
-                  stage === 'completed'
-                    ? 'bg-emerald-100 text-emerald-800'
-                    : stage === 'payment_sent'
-                    ? 'bg-blue-100 text-blue-800'
-                    : 'bg-amber-100 text-amber-800'
-                }`}
-              >
-                {stage === 'completed'
-                  ? 'COMPLETED'
-                  : stage === 'payment_sent'
-                  ? 'PAYMENT SENT'
-                  : sale.status.toUpperCase()}
-              </span>
+              <SaleStatusBadge sale={sale} />
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
               {sale.shopName} &bull; {sale.customerName}
@@ -206,46 +189,44 @@ export const SettlementProofModal: React.FC<SettlementProofModalProps> = ({
         {/* Summary Strip */}
         <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs space-y-1.5">
           <div className="flex justify-between gap-2">
-            <span className="text-slate-500">Phone & IMEI:</span>
+            <span className="text-slate-500">{t('Phone')}</span>
             <span className="font-bold text-slate-900 text-right">
               {sale.model} &bull; <span className="font-mono">{sale.imei}</span>
             </span>
           </div>
           <div className="flex justify-between gap-2">
-            <span className="text-slate-500">Stock & Plan:</span>
+            <span className="text-slate-500">{t('Whose phone')}</span>
             <span className="font-semibold text-slate-800">
-              {isCash ? 'Cash Sale' : isHO ? 'Head Office Stock (4% Profit)' : 'Shop Own Stock (4% HQ Cut)'}
+              {isCash ? t('Cash sale') : source === 'HO' ? t('Main shop stock') : source === 'Company' ? t('Supplied by the finance company (Lesi Pay)') : t("The shop's own stock")}
             </span>
           </div>
           <div className="flex justify-between gap-2">
-            <span className="text-slate-500">MRP / Expected {isCash ? 'HQ Due' : 'Settlement'}:</span>
+            <span className="text-slate-500">{isCash ? t('Price / shop pays us') : t('Price / we pay the shop')}</span>
             <span className="font-bold text-emerald-700">
               {formatLKR(sale.mrp)} &bull;{' '}
               {formatLKR(
                 isCash
-                  ? Number(sale.headOfficeDue ?? Math.max(0, (sale.cashSalePrice || sale.mrp) - (sale.shopCommission || 0)))
+                  ? cashSaleDue(sale)
                   : expectedSettlement
               )}
             </span>
           </div>
+          {cashHeld > 0 && (
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-500">{t("Customer's cash the shop is holding for us")}</span>
+              <span className="font-semibold text-amber-800">{formatLKR(cashHeld)}</span>
+            </div>
+          )}
           {sale.settledAt && (
             <div className="flex justify-between gap-2 text-[11px] text-slate-500 pt-1 border-t border-slate-200/80">
-              <span>Sent by HQ:</span>
+              <span>{t('Sent by main shop')}</span>
               <span>{formatDateTime(sale.settledAt)}</span>
             </div>
           )}
           {sale.branchConfirmedAt && (
             <div className="flex justify-between gap-2 text-[11px] text-emerald-700 font-semibold">
-              <span>Confirmed by Branch:</span>
+              <span>{t('Confirmed by the shop')}</span>
               <span>{formatDateTime(sale.branchConfirmedAt)}</span>
-            </div>
-          )}
-          {autoDeleteDateStr && (
-            <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
-              <span className="flex items-center gap-1">
-                <CalendarClock className="w-3.5 h-3.5" /> 1-Year Retention Expiry:
-              </span>
-              <span className="font-semibold text-slate-700">Auto-deletes {autoDeleteDateStr}</span>
             </div>
           )}
         </div>
@@ -262,7 +243,7 @@ export const SettlementProofModal: React.FC<SettlementProofModalProps> = ({
           <form onSubmit={handleAdminDispatch} className="space-y-4 text-xs">
             <div>
               <label className="text-slate-700 font-semibold block mb-1">
-                Settled Amount Paid (LKR) *
+                {isCash ? t('Amount received from the shop (LKR) *') : t('Amount paid to the shop (LKR) *')}
               </label>
               <input
                 type="number"
@@ -275,9 +256,7 @@ export const SettlementProofModal: React.FC<SettlementProofModalProps> = ({
             </div>
 
             <div>
-              <label className="text-slate-700 font-semibold block mb-1">
-                Bank Transfer Reference / Remarks
-              </label>
+              <label className="text-slate-700 font-semibold block mb-1">{t('Reference or note')}</label>
               <textarea
                 rows={2}
                 value={referenceText}
@@ -285,33 +264,28 @@ export const SettlementProofModal: React.FC<SettlementProofModalProps> = ({
                 placeholder="e.g. BOC Transfer Ref #984210 — Paid full settlement (or reason if no bank slip photo)"
                 className="w-full px-3.5 py-2 bg-white border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-red-500/30"
               />
-              <p className="text-[11px] text-slate-400 mt-1">
-                If a bank receipt photo cannot be uploaded, entering a Reference ID/Note allows sending directly to the branch.
-              </p>
+              <p className="text-[11px] text-slate-400 mt-1">{t('No photo? A reference or note is enough.')}</p>
             </div>
 
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="text-slate-700 font-semibold flex items-center gap-1.5">
                   <ImageIcon className="w-3.5 h-3.5 text-slate-500" />
-                  <span>Bank Receipt / Slip Photo (Auto-Compressed to KB)</span>
+                  <span>{t('Photo of the bank slip')}</span>
                 </label>
                 {receiptSizeKb && receiptPreview && (
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                    {receiptSizeKb} KB
-                  </span>
+                    {t('{0} KB', receiptSizeKb)}</span>
                 )}
               </div>
 
               {isLoadingReceipt ? (
-                <div className="p-6 text-center text-slate-400 border border-dashed border-slate-300 rounded-2xl">
-                  Loading uploaded receipt...
-                </div>
+                <div className="p-6 text-center text-slate-400 border border-dashed border-slate-300 rounded-2xl">{t('Loading...')}</div>
               ) : receiptPreview ? (
                 <div className="relative border border-slate-200 rounded-2xl overflow-hidden bg-slate-50">
                   <img
                     src={receiptPreview}
-                    alt="Bank Settlement Receipt"
+                    alt={t('Bank slip')}
                     onClick={() => setIsZoomed(!isZoomed)}
                     className={`w-full object-contain cursor-pointer transition ${
                       isZoomed ? 'max-h-[70vh]' : 'max-h-56'
@@ -324,12 +298,12 @@ export const SettlementProofModal: React.FC<SettlementProofModalProps> = ({
                       className="flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:text-blue-800"
                     >
                       <ZoomIn className="w-3.5 h-3.5" />
-                      <span>{isZoomed ? 'Shrink Preview' : 'Zoom Slip'}</span>
+                      <span>{isZoomed ? t('Smaller') : t('Larger')}</span>
                     </button>
                     <div className="flex items-center gap-3">
                       <label className="flex items-center gap-1 text-[11px] font-semibold text-slate-600 hover:text-slate-900 cursor-pointer">
                         <Upload className="w-3.5 h-3.5" />
-                        <span>Replace</span>
+                        <span>{t('Replace')}</span>
                         <input type="file" accept="image/*" onChange={handleFileChange} className="hidden" />
                       </label>
                       <button
@@ -343,7 +317,7 @@ export const SettlementProofModal: React.FC<SettlementProofModalProps> = ({
                         className="flex items-center gap-1 text-[11px] font-semibold text-rose-600 hover:text-rose-800"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
-                        <span>Remove</span>
+                        <span>{t('Remove')}</span>
                       </button>
                     </div>
                   </div>
@@ -352,11 +326,9 @@ export const SettlementProofModal: React.FC<SettlementProofModalProps> = ({
                 <label className="flex flex-col items-center justify-center p-5 border-2 border-dashed border-slate-300 hover:border-red-400 rounded-2xl cursor-pointer bg-slate-50/70 hover:bg-red-50/30 transition text-center">
                   <Upload className="w-6 h-6 text-slate-400 mb-1.5" />
                   <span className="font-semibold text-slate-700">
-                    {isCompressing ? 'Compressing receipt to KB...' : 'Click to upload Bank Slip / Receipt photo'}
+                    {isCompressing ? t('Preparing photo...') : t('Choose a photo of the bank slip')}
                   </span>
-                  <span className="text-[11px] text-slate-400 mt-0.5">
-                    Any photo size supported — automatically compressed under ~75 KB
-                  </span>
+                  <span className="text-[11px] text-slate-400 mt-0.5">{t('Any size. It is made smaller automatically.')}</span>
                   <input type="file" accept="image/*" onChange={handleFileChange} disabled={isCompressing} className="hidden" />
                 </label>
               )}
@@ -367,9 +339,7 @@ export const SettlementProofModal: React.FC<SettlementProofModalProps> = ({
                 type="button"
                 onClick={onClose}
                 className="px-4 py-2 bg-slate-100 text-slate-700 rounded-xl font-semibold"
-              >
-                Close
-              </button>
+              >{t('Close')}</button>
               <button
                 type="submit"
                 disabled={isSubmitting || isCompressing}
@@ -377,11 +347,7 @@ export const SettlementProofModal: React.FC<SettlementProofModalProps> = ({
               >
                 <Send className="w-4 h-4" />
                 <span>
-                  {isSubmitting
-                    ? 'Sending...'
-                    : stage === 'completed' || stage === 'payment_sent'
-                    ? 'Update Settlement Proof'
-                    : 'Send Settlement & Slip to Branch'}
+                  {isSubmitting ? t('Sending...') : stage === 'completed' || stage === 'payment_sent' ? t('Save changes') : t('Send to the shop')}
                 </span>
               </button>
             </div>
@@ -391,7 +357,7 @@ export const SettlementProofModal: React.FC<SettlementProofModalProps> = ({
           <div className="space-y-4 text-xs">
             <div className="p-4 bg-emerald-50/70 border border-emerald-200 rounded-2xl space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-emerald-900 font-semibold">Head Office Paid Amount</span>
+                <span className="text-emerald-900 font-semibold">{isCash ? t('Main shop received') : t('Main shop paid')}</span>
                 <span className="text-lg font-bold text-emerald-700">
                   {formatLKR(sale.settledAmount ?? expectedSettlement)}
                 </span>
@@ -399,8 +365,7 @@ export const SettlementProofModal: React.FC<SettlementProofModalProps> = ({
               {sale.settlementReference && (
                 <div className="pt-2 border-t border-emerald-200/70">
                   <div className="text-[11px] font-semibold text-emerald-900 flex items-center gap-1 mb-0.5">
-                    <FileText className="w-3.5 h-3.5" /> Transfer Reference / HQ Note
-                  </div>
+                    <FileText className="w-3.5 h-3.5" />{' '}{t('Reference or note')}</div>
                   <div className="text-xs text-slate-800 font-mono bg-white/80 p-2 rounded-lg border border-emerald-200">
                     {sale.settlementReference}
                   </div>
@@ -409,22 +374,19 @@ export const SettlementProofModal: React.FC<SettlementProofModalProps> = ({
             </div>
 
             {isLoadingReceipt ? (
-              <div className="p-6 text-center text-slate-400 border border-dashed border-slate-300 rounded-2xl">
-                Loading receipt photo...
-              </div>
+              <div className="p-6 text-center text-slate-400 border border-dashed border-slate-300 rounded-2xl">{t('Loading...')}</div>
             ) : receiptPreview ? (
               <div className="border border-slate-200 rounded-2xl overflow-hidden bg-slate-50">
                 <img
                   src={receiptPreview}
-                  alt="HQ Bank Receipt"
+                  alt={t('Bank slip')}
                   onClick={() => setIsZoomed(!isZoomed)}
                   className={`w-full object-contain cursor-pointer transition ${
                     isZoomed ? 'max-h-[70vh]' : 'max-h-64'
                   }`}
                 />
                 <div className="flex items-center justify-between px-3 py-2 bg-white border-t border-slate-200">
-                  <span className="text-[11px] text-slate-500">
-                    Receipt Slip {receiptSizeKb ? `(${receiptSizeKb} KB)` : ''}
+                  <span className="text-[11px] text-slate-500">{t('Bank slip {0}', receiptSizeKb ? t('({0} KB)', receiptSizeKb) : '')}
                   </span>
                   <button
                     type="button"
@@ -432,15 +394,13 @@ export const SettlementProofModal: React.FC<SettlementProofModalProps> = ({
                     className="flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:text-blue-800"
                   >
                     <ZoomIn className="w-3.5 h-3.5" />
-                    <span>{isZoomed ? 'Shrink' : 'Zoom Slip'}</span>
+                    <span>{isZoomed ? t('Smaller') : t('Larger')}</span>
                   </button>
                 </div>
               </div>
             ) : (
               <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl text-slate-500 text-center">
-                {sale.settlementReference
-                  ? 'No slip photo attached — verify using the Reference / Note above.'
-                  : 'No receipt photo or reference note uploaded yet.'}
+                {sale.settlementReference ? t('No photo. Check the reference or note above.') : t('No bank slip or reference yet.')}
               </div>
             )}
 
@@ -449,9 +409,7 @@ export const SettlementProofModal: React.FC<SettlementProofModalProps> = ({
                 type="button"
                 onClick={onClose}
                 className="px-4 py-2 bg-slate-100 text-slate-700 rounded-xl font-semibold"
-              >
-                Close
-              </button>
+              >{t('Close')}</button>
 
               {stage === 'payment_sent' ? (
                 <button
@@ -461,12 +419,12 @@ export const SettlementProofModal: React.FC<SettlementProofModalProps> = ({
                   className="flex items-center gap-1.5 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold shadow-md transition disabled:opacity-50"
                 >
                   <ShieldCheck className="w-4 h-4" />
-                  <span>{isSubmitting ? 'Confirming...' : 'Confirm Payment Received & Complete'}</span>
+                  <span>{isSubmitting ? t('Confirming...') : t('Yes, we received the payment')}</span>
                 </button>
               ) : stage === 'completed' ? (
                 <span className="flex items-center gap-1.5 px-4 py-2 bg-emerald-100 text-emerald-800 rounded-xl font-bold">
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>Confirmed & Completed</span>
+                  <span>{t('Completed')}</span>
                 </span>
               ) : null}
             </div>
