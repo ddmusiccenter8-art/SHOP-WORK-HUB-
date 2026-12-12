@@ -29,6 +29,7 @@ import {
   isCashSaleSubmission,
   isSoldStatus,
   monthlyActivations,
+  normalizeSaleSubmission,
   saleBalance,
   type StockSource,
   roundCurrency
@@ -36,6 +37,7 @@ import {
 import { CameraScannerModal } from '../common/CameraScannerModal';
 import { SettlementProofModal } from '../common/SettlementProofModal';
 import { SaleStatusBadge } from '../common/SaleStatusBadge';
+import { BranchInvoiceModal } from './BranchInvoice';
 import { localDateStr, useToday } from '../../utils/dates';
 import { DEFAULT_LESI_PAY_PERCENT, LESI_PAY, isCompanyStock, isLesiPay } from '../../utils/profit';
 
@@ -95,6 +97,8 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
     }
   });
   const [chosenSource, setChosenSource] = useState<StockSource | null>(null);
+  const [invoiceSale, setInvoiceSale] = useState<SaleSubmission | null>(null);
+  const printAfterSaveRef = React.useRef(false);
   const [costPrice, setCostPrice] = useState<number>(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isScannerOpen, setIsScannerOpen] = useState(false);
@@ -391,7 +395,11 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
         // Not saved on this device; the list still has the name
       }
       playSound('success');
-      alert(t('Sale sent to the main shop.'));
+      if (printAfterSaveRef.current) {
+        setInvoiceSale(normalizeSaleSubmission(saleDocRef.id, newSubmissionPayload as Record<string, unknown>));
+      } else {
+        alert(t('Sale sent to the main shop.'));
+      }
 
       setShowNewEntry(false);
       setCustomerName('');
@@ -982,6 +990,15 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
             <button
               type="submit"
               disabled={isSubmitting}
+              onClick={() => (printAfterSaveRef.current = true)}
+              className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold shadow-md transition disabled:opacity-50"
+            >
+              {t('Send & print invoice')}
+            </button>
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              onClick={() => (printAfterSaveRef.current = false)}
               className="px-6 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold shadow-md transition disabled:opacity-50"
             >
               {isSubmitting ? t('Sending...') : t('Send to main shop')}
@@ -1213,6 +1230,13 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
                   ) : (
                     null
                   )}
+                  {sale.status !== 'rejected' && (
+                    <button
+                      type="button"
+                      onClick={() => setInvoiceSale(sale)}
+                      className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-md text-[11px] font-bold transition"
+                    >{t('Invoice')}</button>
+                  )}
                 </div>
               </div>
               );
@@ -1220,6 +1244,14 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
           )}
         </div>
       </div>
+
+      {invoiceSale && (
+        <BranchInvoiceModal
+          sale={invoiceSale}
+          shop={shops.find((s) => s.shopName.toLowerCase() === String(invoiceSale.shopName || '').toLowerCase()) || activeShop}
+          onClose={() => setInvoiceSale(null)}
+        />
+      )}
 
       {/* Two-Way Correction Modal */}
       {correctingSale && (

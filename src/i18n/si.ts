@@ -615,4 +615,9 @@ export const si: Record<string, string> = {
   "Head office stock (Methmi Mobile)": "ප්‍රධාන කාර්යාලයේ stock (Methmi Mobile)",
   "Supplied by {0}": "{0} සපයපු එකක්",
   "Collected (down payment + doc fee): {0}": "එකතු කළ මුදල (down payment + doc fee): {0}",
+  "Send & print invoice": "යවලා invoice එක print කරන්න",
+  "Invoice": "Invoice",
+  "Invoice {0}": "Invoice {0}",
+  "Print / Save as PDF": "Print / PDF එකක් ලෙස save කරන්න",
+  "To save a PDF, choose \"Save as PDF\" as the printer.": "PDF එකක් ගන්න, printer එක විදියට \"Save as PDF\" තෝරන්න.",
 };

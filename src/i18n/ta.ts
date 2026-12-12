@@ -615,4 +615,9 @@ export const ta: Record<string, string> = {
   "Head office stock (Methmi Mobile)": "தலைமை அலுவலக ஸ்டாக் (Methmi Mobile)",
   "Supplied by {0}": "{0} வழங்கியது",
   "Collected (down payment + doc fee): {0}": "வசூலித்தது (முன்பணம் + ஆவணக் கட்டணம்): {0}",
+  "Send & print invoice": "அனுப்பி இன்வாய்ஸ் அச்சிடு",
+  "Invoice": "இன்வாய்ஸ்",
+  "Invoice {0}": "இன்வாய்ஸ் {0}",
+  "Print / Save as PDF": "அச்சிடு / PDF ஆக சேமி",
+  "To save a PDF, choose \"Save as PDF\" as the printer.": "PDF ஆக சேமிக்க, அச்சுப்பொறியாக \"Save as PDF\" ஐத் தேர்ந்தெடுக்கவும்.",
 };

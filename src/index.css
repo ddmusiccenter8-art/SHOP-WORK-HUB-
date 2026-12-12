@@ -68,3 +68,10 @@
     padding: 0;
   }
 }
+
+/* Branch / partner invoice: print only the bill */
+@media print {
+  body.printing-invoice #root {
+    display: none !important;
+  }
+}
