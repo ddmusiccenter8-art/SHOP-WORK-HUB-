@@ -87,6 +87,8 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
   const [docFee, setDocFee] = useState<number>(0);
   const [cashCommission, setCashCommission] = useState<number>(0);
   const [spNumber, setSpNumber] = useState('');
+  const [tenureMonths, setTenureMonths] = useState<number>(0);
+  const [monthlyRental, setMonthlyRental] = useState<number>(0);
   const [typedDate, setTypedDate] = useState<string>('');
   const originalDate = typedDate || today;
   const [enteredBy, setEnteredBy] = useState(() => {
@@ -359,6 +361,8 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
         staffName: isOwnBranch ? enteredBy.trim() || undefined : undefined,
         inventoryDocId: matchedStock?.id || null,
         spNumber: spNumber.trim(),
+        ...(!isCash && tenureMonths > 0 ? { tenureMonths } : {}),
+        ...(!isCash && monthlyRental > 0 ? { monthlyRental: roundCurrency(monthlyRental) } : {}),
         status: isCash ? 'Cash Payment Pending' : 'New',
         paymentStatus: 'Pending',
         timestamp: nowMs,
@@ -411,6 +415,8 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
       setMrp(0);
       setDownPayment(0);
       setDocFee(0);
+      setTenureMonths(0);
+      setMonthlyRental(0);
       setCashCommission(0);
       setSpNumber('');
       setTypedDate('');
@@ -869,6 +875,33 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
                     className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-semibold"
                   />
                 </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Installment period')}</label>
+                  <select
+                    value={tenureMonths}
+                    onChange={(e) => setTenureMonths(Number(e.target.value) || 0)}
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm"
+                  >
+                    <option value={0}>{t('Choose months')}</option>
+                    {[3, 6, 9, 12, 15, 18, 24, 30, 36].map((m) => (
+                      <option key={m} value={m}>{t('{0} months', m)}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Monthly installment (from the finance system)')}</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={monthlyRental || ''}
+                    onChange={(e) => setMonthlyRental(parseFloat(e.target.value) || 0)}
+                    placeholder="0.00"
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-semibold"
+                  />
+                </div>
               </>
             )}
           </div>
@@ -1155,6 +1188,9 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
                     {sale.model} &bull; <span className="font-mono text-slate-500">{t('IMEI: {0}', sale.imei)}</span>
                   </div>
                   {sale.enteredBy && <div className="text-[11px] text-slate-500">{t('Sold by {0}', sale.enteredBy)}</div>}
+                  {(sale.tenureMonths || sale.monthlyRental) ? (
+                    <div className="text-[11px] text-blue-700 font-semibold">{t('{0} months installment: {1} a month', sale.tenureMonths || '-', formatLKR(sale.monthlyRental || 0))}</div>
+                  ) : null}
                   {sale.settlementReference && (
                     <div className="text-[10px] text-blue-700 font-medium truncate">{t('Payment ref: {0}', sale.settlementReference)}
                     </div>

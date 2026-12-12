@@ -94,6 +94,10 @@ export interface SaleSubmission {
   settledBy?: string;
   notes?: string;
   spNumber?: string;
+  /** Installment plan chosen by the customer (months) */
+  tenureMonths?: number;
+  /** Monthly installment amount the finance system gave */
+  monthlyRental?: number;
 }
 
 export interface RegisteredShop {

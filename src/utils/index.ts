@@ -611,6 +611,8 @@ export function normalizeSaleSubmission(
     settledBy: raw.settledBy ? String(raw.settledBy) : undefined,
     notes: raw.notes ? String(raw.notes) : undefined,
     spNumber: raw.spNumber ? String(raw.spNumber) : undefined,
+    tenureMonths: optionalNumber(raw.tenureMonths),
+    monthlyRental: optionalNumber(raw.monthlyRental),
   };
 }
 

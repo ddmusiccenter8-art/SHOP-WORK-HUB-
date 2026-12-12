@@ -620,4 +620,8 @@ export const ta: Record<string, string> = {
   "Invoice {0}": "இன்வாய்ஸ் {0}",
   "Print / Save as PDF": "அச்சிடு / PDF ஆக சேமி",
   "To save a PDF, choose \"Save as PDF\" as the printer.": "PDF ஆக சேமிக்க, அச்சுப்பொறியாக \"Save as PDF\" ஐத் தேர்ந்தெடுக்கவும்.",
+  "Installment period": "தவணைக் காலம்",
+  "Choose months": "மாதங்களைத் தேர்ந்தெடுக்கவும்",
+  "Monthly installment (from the finance system)": "மாதத் தவணை (நிதி அமைப்பிலிருந்து)",
+  "{0} months installment: {1} a month": "{0} மாதத் தவணை: மாதம் {1}",
 };

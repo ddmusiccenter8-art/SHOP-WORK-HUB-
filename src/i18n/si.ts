@@ -620,4 +620,8 @@ export const si: Record<string, string> = {
   "Invoice {0}": "Invoice {0}",
   "Print / Save as PDF": "Print / PDF එකක් ලෙස save කරන්න",
   "To save a PDF, choose \"Save as PDF\" as the printer.": "PDF එකක් ගන්න, printer එක විදියට \"Save as PDF\" තෝරන්න.",
+  "Installment period": "වාරික කාලය",
+  "Choose months": "මාස ගාණ තෝරන්න",
+  "Monthly installment (from the finance system)": "මාසික වාරිකය (finance system එකෙන්)",
+  "{0} months installment: {1} a month": "මාස {0} වාරික: මසකට {1}",
 };

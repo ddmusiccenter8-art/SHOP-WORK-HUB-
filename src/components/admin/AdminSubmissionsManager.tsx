@@ -385,6 +385,9 @@ export const AdminSubmissionsManager: React.FC = () => {
                 <div className="w-full md:w-52 space-y-0.5 min-w-0">
                   <div className="font-bold text-slate-900 truncate" title={sale.model}>{sale.model}</div>
                   <div className="text-slate-500 font-mono text-[11px] truncate">{t('IMEI: {0}', sale.imei)}</div>
+                  {(sale.tenureMonths || sale.monthlyRental) ? (
+                    <div className="text-[11px] text-blue-700 font-semibold">{t('{0} months installment: {1} a month', sale.tenureMonths || '-', formatLKR(sale.monthlyRental || 0))}</div>
+                  ) : null}
                   <div className="text-[11px]">
                     <span className="font-semibold text-slate-800">{t('MRP: {0}', formatLKR(sale.mrp))}</span>{' '}
                     <span className="text-[10px] text-slate-400">({sale.loanType})</span>

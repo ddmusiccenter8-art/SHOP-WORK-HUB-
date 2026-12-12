@@ -54,7 +54,14 @@ export const BranchInvoice: React.FC<{ sale: SaleSubmission; shop?: RegisteredSh
   const shopName = shop?.shopName || sale.shopName || 'Branch';
   const shopAddress = shop?.address || shop?.location || '';
   const date = sale.originalDate || (sale.timestampMs ? localDateStr(sale.timestampMs) : '');
-  const notes = [sale.spNumber ? `SP No: ${sale.spNumber}` : '', docFee > 0 ? `Document: ${money(docFee)}` : '', sale.notes || '']
+  const months = isCash ? 0 : Number(sale.tenureMonths) || 0;
+  const rental = isCash ? 0 : Number(sale.monthlyRental) || 0;
+  const notes = [
+    rental > 0 ? `Monthly Rental: ${money(rental)}${months ? ` x ${months} months` : ''}` : '',
+    docFee > 0 ? `Document: ${money(docFee)}` : '',
+    sale.spNumber ? `SP No: ${sale.spNumber}` : '',
+    sale.notes || '',
+  ]
     .filter(Boolean);
 
   return (
@@ -163,7 +170,7 @@ export const BranchInvoice: React.FC<{ sale: SaleSubmission; shop?: RegisteredSh
                 </div>
               )}
               <div className="flex justify-between font-semibold">
-                <span>Paid via {plan || 'Installment'}:</span>
+                <span>Paid via {months ? `${months} Months Installment` : 'Installment'}{plan ? ` (${plan})` : ''}:</span>
                 <span>Rs. {money(financed)}</span>
               </div>
               <div className="flex justify-between font-bold text-red-600 mt-1">
