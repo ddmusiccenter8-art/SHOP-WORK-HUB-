@@ -473,6 +473,10 @@ export function normalizeInventory(id: string, raw: Record<string, unknown>): In
     soldDate: raw.soldDate ? String(raw.soldDate) : (raw.soldAt ? toIsoDateTime(raw.soldAt) : undefined),
     saleDocId: raw.saleDocId ? String(raw.saleDocId) : (raw.salesDocId ? String(raw.salesDocId) : undefined),
     notes: raw.notes ? String(raw.notes) : undefined,
+    companySupplied:
+      raw.companySupplied === true ||
+      String(raw.category || '').trim().toLowerCase() === 'dialog lesi pay' ||
+      String(raw.stockType || '') === 'lesi_pay',
   };
 }
 

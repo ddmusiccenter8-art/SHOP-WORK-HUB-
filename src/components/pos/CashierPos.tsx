@@ -22,7 +22,7 @@ import { companyCommissionPercent, useFinanceCompanies, type FinanceCompany } fr
 import type { InventoryItem, MainShopSale } from '../../types';
 import { formatLKR, playSound, normalizeMainShopSale, cleanForFirestore, isSoldStatus, roundCurrency } from '../../utils';
 import { localDateStr, useToday } from '../../utils/dates';
-import { LESI_PAY, isLesiPay } from '../../utils/profit';
+import { LESI_PAY, isCompanyStock, isLesiPay } from '../../utils/profit';
 import { CameraScannerModal } from '../common/CameraScannerModal';
 import { StatCard } from '../common/StatCard';
 import { PrintableInvoice } from './PrintableInvoice';
@@ -177,6 +177,10 @@ export const CashierPos: React.FC<CashierPosProps> = ({
         ? [item.brand, item.model, item.storage].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim()
         : '';
 
+      const lesiStock = isCompanyStock(item);
+      // A Lesi Pay phone from our stock list: the sale becomes a Lesi Pay sale and the price is typed now
+      if (lesiStock && !isLesiPay(saleType)) handleSaleModeChange(LESI_PAY);
+
       const newLine: BillLineItem = {
         tempId: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         imei: targetImei,
@@ -189,7 +193,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
         warranty: '1 Year Company',
         inventoryDocId: item?.id,
         // Phones the company supplied have no buying cost of ours
-        companySupplied: item ? isLesiPay(item.category) && !(item.buyPrice > 0) : modeRate > 0,
+        companySupplied: item ? lesiStock : modeRate > 0,
         commissionPercent: null,
         isNonInventory: !item,
       };
@@ -204,13 +208,16 @@ export const CashierPos: React.FC<CashierPosProps> = ({
           type: 'info',
           text: t('IMEI {0} is not in our stock. Enter its model and price below.', targetImei),
         });
+      } else if (lesiStock) {
+        setImeiNotice({ type: 'info', text: t('Lesi Pay phone. Enter the price and the down payment from the activation.') });
       } else {
         setImeiNotice(null);
       }
 
       playSound('beep');
     },
-    [billItems, modeRate]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [billItems, modeRate, saleType]
   );
 
   // Phone supplied by Dialog: not in our stock, so only the model and MRP are needed
@@ -806,7 +813,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                           </div>
                         </div>
 
-                        {item.isNonInventory && (
+                        {(item.isNonInventory || item.companySupplied) && (
                           <div className="flex flex-wrap items-end gap-2.5 pt-2 border-t border-emerald-200/70 text-[11px]">
                             <label>
                               <span className="font-semibold text-slate-600 block mb-0.5">{t('We earn from')}</span>

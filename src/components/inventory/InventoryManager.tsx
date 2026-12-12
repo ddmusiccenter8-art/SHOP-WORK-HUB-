@@ -20,6 +20,7 @@ import { useInventory, useShops } from '../../services/liveData';
 import type { InventoryItem } from '../../types';
 import { formatLKR, isSoldStatus, passesImeiLuhn, playSound } from '../../utils';
 import { localDateStr } from '../../utils/dates';
+import { LESI_PAY, isCompanyStock } from '../../utils/profit';
 import { DangerDeleteModal } from '../common/DangerDeleteModal';
 import { StatCard } from '../common/StatCard';
 import { ExcelStockUploader } from './ExcelStockUploader';
@@ -62,6 +63,8 @@ export const InventoryManager: React.FC = () => {
   const [buyPrice, setBuyPrice] = useState<number>(0);
   const [mrp, setMrp] = useState<number>(0);
   const [batchName, setBatchName] = useState('Retail Stock');
+  // Dialog Lesi Pay stock: IMEI only, the price is entered when it is activated / sold
+  const [isLesiStock, setIsLesiStock] = useState(false);
   const [imeiInput, setImeiInput] = useState('');
   const [imeiList, setImeiList] = useState<string[]>([]);
   const [isSaving, setIsSaving] = useState(false);
@@ -175,23 +178,24 @@ export const InventoryManager: React.FC = () => {
     try {
       const now = new Date().toISOString();
       const nowMs = Date.now();
-      const cleanBrand = brand.trim() || 'Generic';
+      const cleanBrand = brand.trim() || (isLesiStock ? 'Dialog' : 'Generic');
       for (let i = 0; i < finalImeis.length; i += 400) {
         const batch = writeBatch(db);
         finalImeis.slice(i, i + 400).forEach((im) => {
           batch.set(doc(collection(db, 'inventory')), {
             brand: cleanBrand,
-            category: cleanBrand,
-            model: model.trim(),
+            category: isLesiStock ? LESI_PAY : cleanBrand,
+            model: model.trim() || (isLesiStock ? 'Lesi Pay phone' : ''),
             storage: storage.trim(),
             color: color.trim() || '',
             imei: im,
-            buyPrice: buyPrice || 0,
-            mrp: mrp || buyPrice || 0,
+            buyPrice: isLesiStock ? 0 : buyPrice || 0,
+            mrp: isLesiStock ? 0 : mrp || buyPrice || 0,
+            ...(isLesiStock ? { companySupplied: true, stockType: 'lesi_pay', supplier: LESI_PAY } : {}),
             status: 'Available',
             shop: 'Head Office',
             currentLocation: 'Head Office',
-            batchName: batchName || 'Retail Stock',
+            batchName: isLesiStock && (!batchName || batchName === 'Retail Stock') ? LESI_PAY : batchName || 'Retail Stock',
             timestamp: nowMs,
             createdAt: now,
           });
@@ -243,7 +247,7 @@ export const InventoryManager: React.FC = () => {
     .filter(i => (i.status === 'Available' || i.status === 'Allocated') && i.mrp > 0 && i.mrp < 5000000)
     .reduce((acc, i) => acc + (i.mrp || 0), 0);
 
-  const costMissingCount = inventoryList.filter((i) => !isSoldStatus(i.status) && !(i.buyPrice > 0)).length;
+  const costMissingCount = inventoryList.filter((i) => !isSoldStatus(i.status) && !isCompanyStock(i) && !(i.buyPrice > 0)).length;
 
   const clearTargets = clearScope === 'active_only' ? inventoryList.filter((i) => !isSoldStatus(i.status)) : inventoryList;
 
@@ -348,12 +352,27 @@ export const InventoryManager: React.FC = () => {
             </h3>
           </div>
 
+          <fieldset className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+            {[false, true].map((lesi) => (
+              <label
+                key={String(lesi)}
+                className={`p-3 rounded-xl border cursor-pointer ${isLesiStock === lesi ? 'border-red-500 bg-red-50' : 'border-slate-300 bg-white'}`}
+              >
+                <input type="radio" name="stockType" checked={isLesiStock === lesi} onChange={() => setIsLesiStock(lesi)} className="mr-1.5" />
+                <span className="font-bold text-slate-900">{lesi ? t('Dialog Lesi Pay stock') : t('Our own stock')}</span>
+                <span className="block text-slate-500 mt-0.5">
+                  {lesi ? t('IMEI only. Price and down payment are entered when it is activated.') : t('Phones we bought, with cost and price.')}
+                </span>
+              </label>
+            ))}
+          </fieldset>
+
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <div>
-              <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Brand *')}</label>
+              <label className="text-xs font-semibold text-slate-600 block mb-1">{isLesiStock ? t('Brand') : t('Brand *')}</label>
               <input
                 type="text"
-                required
+                required={!isLesiStock}
                 value={brand}
                 onChange={(e) => setBrand(e.target.value)}
                 placeholder="e.g. HONOR / VIVO / Samsung"
@@ -362,10 +381,10 @@ export const InventoryManager: React.FC = () => {
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Model *')}</label>
+              <label className="text-xs font-semibold text-slate-600 block mb-1">{isLesiStock ? t('Model') : t('Model *')}</label>
               <input
                 type="text"
-                required
+                required={!isLesiStock}
                 value={model}
                 onChange={(e) => setModel(e.target.value)}
                 placeholder="e.g. X5C Plus / Y05"
@@ -396,7 +415,7 @@ export const InventoryManager: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+          <div className={isLesiStock ? 'hidden' : 'grid grid-cols-2 md:grid-cols-3 gap-3'}>
             <div>
               <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Cost price')}</label>
               <input
@@ -412,7 +431,7 @@ export const InventoryManager: React.FC = () => {
               <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Price (MRP) *')}</label>
               <input
                 type="number"
-                required
+                required={!isLesiStock}
                 value={mrp || ''}
                 onChange={(e) => setMrp(parseFloat(e.target.value) || 0)}
                 placeholder="0.00"
@@ -529,7 +548,7 @@ export const InventoryManager: React.FC = () => {
                 <div className="text-right">
                   <div className="text-xs text-slate-400">{t('Price (MRP)')}</div>
                   <div className="text-sm font-bold text-slate-900">
-                    {group.minMrp === group.maxMrp ? formatLKR(group.maxMrp) : `${formatLKR(group.minMrp)} - ${formatLKR(group.maxMrp)}`}
+                    {group.maxMrp === 0 ? t('Lesi Pay: price at sale') : group.minMrp === group.maxMrp ? formatLKR(group.maxMrp) : `${formatLKR(group.minMrp)} - ${formatLKR(group.maxMrp)}`}
                   </div>
                 </div>
               </div>

@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { useT } from '../../i18n';
 import { Building2, Plus, Phone, Mail, MapPin, Edit2, CheckCircle2, X, Copy, Check, KeyRound, MessageCircle } from 'lucide-react';
-import { db, collection, addDoc, updateDoc, doc, createShopAuthAccount } from '../../services/firebase';
+import { db, auth, collection, addDoc, updateDoc, doc, createShopAuthAccount, sendPasswordResetEmail } from '../../services/firebase';
 import { useBranchSales, useInventory, useShops } from '../../services/liveData';
 import type { RegisteredShop } from '../../types';
 import {
@@ -173,7 +173,8 @@ export const ShopDirectory: React.FC = () => {
   };
 
   const buildShopLoginLink = (shop: RegisteredShop) => {
-    const baseUrl = window.location.origin + window.location.pathname;
+    // Always the site's main address, whichever page the admin copied it from
+    const baseUrl = window.location.origin + window.location.pathname.replace(/[^/]*\.html$/, '');
     return shop.email ? `${baseUrl}?email=${encodeURIComponent(shop.email)}` : baseUrl;
   };
 
@@ -201,17 +202,39 @@ export const ShopDirectory: React.FC = () => {
     }
   };
 
+  const [resetSentId, setResetSentId] = useState<string | null>(null);
+
+  // Firebase emails the shop a link to set its own password
+  const handleSendPasswordEmail = async (shop: RegisteredShop) => {
+    if (!window.confirm(t('Send a "set your password" email to {0}?', shop.email))) return;
+    try {
+      await sendPasswordResetEmail(auth, shop.email);
+      setResetSentId(shop.id);
+      playSound('success');
+      setTimeout(() => setResetSentId(null), 4000);
+    } catch (err) {
+      alert(t('Could not send the email: {0}', err instanceof Error ? err.message : String(err)));
+    }
+  };
+
   const handleWhatsAppLoginLink = (shop: RegisteredShop) => {
     const link = buildShopLoginLink(shop);
     const waNumber = formatWhatsAppNumber(shop.phone);
     const message = [
-      `*Methmi Work Hub — Portal Login*`,
-      `Shop: ${shop.shopName}`,
-      `Role: ${shop.isCashier ? 'POS Cashier' : 'Sub-Branch Portal'}`,
-      `Login Email: ${shop.email}`,
+      `*Methmi Work Hub - ${shop.shopName}*`,
       ``,
-      `Direct Login Link:`,
+      `Your login link:`,
       link,
+      ``,
+      `Login email: ${shop.email}`,
+      ``,
+      `First time:`,
+      `1. Open the link in Chrome.`,
+      `2. Press "Set my password". An email comes to ${shop.email}.`,
+      `3. Open that email, set your password, then sign in.`,
+      `4. In Chrome press the 3 dots > "Add to Home screen" to open it like an app every day.`,
+      ``,
+      `ලින්ක් එක ඕපන් කරලා "Set my password" ඔබන්න. ඊමේල් එකට එන ලින්ක් එකෙන් ඔබේම පාස්වර්ඩ් එකක් දාගන්න.`,
     ].join('\n');
 
     const waUrl = waNumber
@@ -337,11 +360,11 @@ export const ShopDirectory: React.FC = () => {
                 )}
               </div>
 
-              <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
                 <span className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1">
                   <CheckCircle2 className="w-3.5 h-3.5" /> {shop.status === 'inactive' ? t('Inactive') : t('Active')}
                 </span>
-                <div className="flex items-center gap-2.5">
+                <div className="flex flex-wrap items-center justify-end gap-2.5">
                   {shop.email && (
                     <>
                       <button
@@ -361,6 +384,15 @@ export const ShopDirectory: React.FC = () => {
                       >
                         {copiedId === shop.id ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
                         <span>{copiedId === shop.id ? t('Copied!') : t('Copy')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSendPasswordEmail(shop)}
+                        className="flex items-center gap-1 text-slate-600 hover:text-slate-900 font-semibold transition"
+                        title={t('Email the shop a link to set its password')}
+                      >
+                        {resetSentId === shop.id ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <KeyRound className="w-3.5 h-3.5" />}
+                        <span>{resetSentId === shop.id ? t('Sent!') : t('Password')}</span>
                       </button>
                     </>
                   )}

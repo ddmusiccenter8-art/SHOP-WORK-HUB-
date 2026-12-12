@@ -6,6 +6,10 @@ export const DEFAULT_LESI_PAY_PERCENT = 7;
 
 export const isLesiPay = (name?: string) => String(name || '').trim().toLowerCase() === LESI_PAY.toLowerCase();
 
+/** Stock that Dialog (or another finance company) supplied: no cost of ours, commission instead of profit. */
+export const isCompanyStock = (item?: { companySupplied?: boolean; category?: string } | null) =>
+  Boolean(item && (item.companySupplied || isLesiPay(item.category)));
+
 /** Looks up the % a finance company pays us for phones it supplied. */
 export type CommissionRateLookup = (companyName?: string) => number;
 

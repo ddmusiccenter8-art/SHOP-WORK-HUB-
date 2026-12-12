@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useT } from '../../i18n';
 import { Lock, Mail, ArrowRight, RefreshCw, Eye, EyeOff, ShieldCheck } from 'lucide-react';
-import { auth, signInWithEmailAndPassword, resolveAuthUser } from '../../services/firebase';
+import { sendPasswordResetEmail, auth, signInWithEmailAndPassword, resolveAuthUser } from '../../services/firebase';
 import type { AuthUser } from '../../types';
 import { playSound } from '../../utils';
 import { LanguageSwitcher } from '../layout/LanguageSwitcher';
@@ -17,15 +17,47 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
+  const [fromShopLink, setFromShopLink] = useState(false);
+  const [isSendingReset, setIsSendingReset] = useState(false);
 
   // Support ?email= auto-fill from direct branch login links
   useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
       const emailParam = params.get('email');
-      if (emailParam) setEmail(emailParam.trim());
+      if (emailParam) {
+        setEmail(emailParam.trim());
+        setFromShopLink(true);
+      }
     } catch {}
   }, []);
+
+  // Firebase emails a link where the shop sets its own password; we never see it
+  const handleSendReset = async () => {
+    setErrorMsg(null);
+    setInfoMsg(null);
+    if (!email.trim()) {
+      setErrorMsg(t('Type your email first.'));
+      return;
+    }
+    setIsSendingReset(true);
+    try {
+      await sendPasswordResetEmail(auth, email.trim());
+      setInfoMsg(t('We sent an email to {0}. Open it, set your password, then sign in here. Check the Spam folder too.', email.trim()));
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code;
+      setErrorMsg(
+        code === 'auth/invalid-email'
+          ? t('This email is not correct.')
+          : code === 'auth/network-request-failed'
+          ? t('Network error. Please check your internet connection.')
+          : t('Could not send the email. Ask the main shop to check your login.')
+      );
+    } finally {
+      setIsSendingReset(false);
+    }
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -81,6 +113,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
           <p className="text-xs text-slate-500">{t('Sign in to continue')}</p>
         </div>
 
+        {fromShopLink && (
+          <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-900 space-y-1">
+            <div className="font-bold">{t('This is your shop login. Your email is already filled in.')}</div>
+            <div>{t('First time here? Press "Set my password" below. You will get an email to set your own password.')}</div>
+          </div>
+        )}
+
         {errorMsg && (
           <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 font-medium">
             {errorMsg}
@@ -124,6 +163,19 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
               </button>
             </div>
           </div>
+
+          <div className="flex justify-end -mt-2">
+            <button
+              type="button"
+              onClick={handleSendReset}
+              disabled={isSendingReset}
+              className="text-xs font-semibold text-blue-700 hover:underline disabled:opacity-50"
+            >
+              {isSendingReset ? t('Sending...') : t('First time, or forgot password? Set my password')}
+            </button>
+          </div>
+
+          {infoMsg && <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 font-medium">{infoMsg}</div>}
 
           <button
             type="submit"

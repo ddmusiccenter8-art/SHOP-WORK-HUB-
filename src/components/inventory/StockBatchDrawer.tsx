@@ -251,7 +251,7 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
               <div className="text-xs text-slate-500 font-medium truncate">{t('Storage:')}{' '}<span className="font-semibold text-slate-800">{storage}</span>{' '}{t('• {0} units', items.length)}</div>
             </div>
           </div>
-          <button type="button" onClick={onClose} className="p-2 text-slate-400 hover:text-slate-700 rounded-lg shrink-0">
+          <button type="button" onClick={onClose} aria-label={t('Close')} className="p-2 text-slate-400 hover:text-slate-700 rounded-lg shrink-0">
             <X className="w-5 h-5" />
           </button>
         </div>

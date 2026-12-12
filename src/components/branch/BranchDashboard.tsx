@@ -35,7 +35,7 @@ import { CameraScannerModal } from '../common/CameraScannerModal';
 import { SettlementProofModal } from '../common/SettlementProofModal';
 import { SaleStatusBadge } from '../common/SaleStatusBadge';
 import { localDateStr, useToday } from '../../utils/dates';
-import { DEFAULT_LESI_PAY_PERCENT, isLesiPay } from '../../utils/profit';
+import { DEFAULT_LESI_PAY_PERCENT, LESI_PAY, isCompanyStock, isLesiPay } from '../../utils/profit';
 
 interface BranchDashboardProps {
   currentShopName?: string;
@@ -177,7 +177,9 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
   // Our stock when the IMEI is in inventory; a Lesi Pay phone comes from Dialog; otherwise the shop's own.
   // Everything in our own branch is our stock.
   const stockSource: StockSource = matchedInventoryItem
-    ? 'HO'
+    ? isCompanyStock(matchedInventoryItem)
+      ? 'Company'
+      : 'HO'
     : chosenSource === 'Shop' && isOwnBranch
     ? 'HO'
     : chosenSource ?? (isLesiPay(loanType) ? 'Company' : isOwnBranch ? 'HO' : 'Shop');
@@ -212,6 +214,8 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
           !String(i.status || '').toLowerCase().includes('sold')
       );
     if (stockItem) {
+      // Lesi Pay stock has no price yet: the shop types it from the activation
+      if (isCompanyStock(stockItem) && !isLesiPay(loanType)) setLoanType(LESI_PAY);
       setModel(stockItem.model);
       setStorage(stockItem.storage || '4+128GB');
       const stockMrp = stockItem.mrp || 0;
@@ -938,7 +942,7 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
                   <div className="min-w-0">
                     <div className="font-bold text-slate-900 truncate">{item.brand} {item.model} ({item.storage})</div>
                     <div className="font-mono text-[11px] text-slate-500">{t('IMEI: {0}', item.imei)}</div>
-                    <div className="text-[11px] font-semibold text-red-600">{formatLKR(item.mrp)}</div>
+                    <div className="text-[11px] font-semibold text-red-600">{isCompanyStock(item) ? t('Lesi Pay: price at sale') : formatLKR(item.mrp)}</div>
                   </div>
                   {isReady ? (
                     <button

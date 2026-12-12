@@ -23,6 +23,7 @@ import {
   createUserWithEmailAndPassword,
   signOut,
   onAuthStateChanged,
+  sendPasswordResetEmail,
   type User
 } from 'firebase/auth';
 import type { AuthUser } from '../types';
@@ -145,5 +146,6 @@ export {
   writeBatch,
   signInWithEmailAndPassword,
   signOut,
-  onAuthStateChanged
+  onAuthStateChanged,
+  sendPasswordResetEmail
 };
