@@ -60,7 +60,8 @@ export const BranchInvoice: React.FC<{ sale: SaleSubmission; shop?: RegisteredSh
     financed > 0 ? `Installment amount: ${money(financed)} (phone ${money(price)} - down payment ${money(downPayment)})` : '',
     rental > 0 ? `Monthly Rental: ${money(rental)}${months ? ` x ${months} months` : ''}` : '',
     docFee > 0 ? `Document: ${money(docFee)}` : '',
-    sale.spNumber ? `SP No: ${sale.spNumber}` : '',
+    // Finance bills always carry the SP line; left blank to write in by hand if it was not entered
+    sale.spNumber ? `SP No: ${sale.spNumber}` : isCash ? '' : 'SP No: ____________',
     sale.notes || '',
   ]
     .filter(Boolean);
