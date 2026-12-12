@@ -625,4 +625,9 @@ export const ta: Record<string, string> = {
   "Monthly installment (from the finance system)": "மாதத் தவணை (நிதி அமைப்பிலிருந்து)",
   "{0} months installment: {1} a month": "{0} மாதத் தவணை: மாதம் {1}",
   "Down payment (phone only, no document fee)": "முன்பணம் (போனுக்கு மட்டும், ஆவணக் கட்டணம் இல்லாமல்)",
+  "Head office phones fill in by themselves when you type or scan the IMEI.": "தலைமை அலுவலக போன்களின் IMEI ஐ தட்டச்சு அல்லது ஸ்கேன் செய்தால் மற்ற விவரங்கள் தானாக நிரம்பும்.",
+  "Head office stock ({0})": "தலைமை அலுவலக ஸ்டாக் ({0})",
+  "All our phones. Type or scan the IMEI, or press Sell, to fill in the form.": "நமது அனைத்து போன்களும். படிவத்தை நிரப்ப IMEI ஐ தட்டச்சு/ஸ்கேன் செய்யவும் அல்லது Sell ஐ அழுத்தவும்.",
+  "Search model or IMEI...": "மாடல் அல்லது IMEI தேடு...",
+  "From Dialog Lesi Pay": "Dialog Lesi Pay இலிருந்து",
 };

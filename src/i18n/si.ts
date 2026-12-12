@@ -625,4 +625,9 @@ export const si: Record<string, string> = {
   "Monthly installment (from the finance system)": "මාසික වාරිකය (finance system එකෙන්)",
   "{0} months installment: {1} a month": "මාස {0} වාරික: මසකට {1}",
   "Down payment (phone only, no document fee)": "Down payment (ෆෝන් එකට විතරයි, document fee නැතුව)",
+  "Head office phones fill in by themselves when you type or scan the IMEI.": "ප්‍රධාන කාර්යාලයේ ෆෝන් වල IMEI එක type කළාම හෝ scan කළාම ඉතුරු විස්තර ඉබේම පිරෙනවා.",
+  "Head office stock ({0})": "ප්‍රධාන කාර්යාලයේ stock ({0})",
+  "All our phones. Type or scan the IMEI, or press Sell, to fill in the form.": "අපේ සියලුම ෆෝන්. Form එක පුරවන්න IMEI එක type/scan කරන්න, නැත්නම් Sell ඔබන්න.",
+  "Search model or IMEI...": "Model හෝ IMEI හොයන්න...",
+  "From Dialog Lesi Pay": "Dialog Lesi Pay එකෙන්",
 };

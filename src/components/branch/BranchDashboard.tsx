@@ -101,7 +101,6 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
   const [chosenSource, setChosenSource] = useState<StockSource | null>(null);
   const [invoiceSale, setInvoiceSale] = useState<SaleSubmission | null>(null);
   const printAfterSaveRef = React.useRef(false);
-  const [costPrice, setCostPrice] = useState<number>(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isScannerOpen, setIsScannerOpen] = useState(false);
 
@@ -167,8 +166,23 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
       status: 'active',
       createdAt: '',
     };
+    if (isOwnBranch) {
+      // Our own branches see all Head Office stock (our phones + Dialog Lesi Pay phones),
+      // except phones already sent to a partner shop.
+      const partnerKeys = new Set(
+        shops
+          .filter((s) => s.ownership !== 'own')
+          .flatMap((s) => [s.shopName.toLowerCase().trim(), s.email.toLowerCase().trim()])
+          .filter(Boolean)
+      );
+      return allInventory.filter((item) => {
+        const loc = (item.currentLocation || item.shop || '').toLowerCase().trim();
+        return !partnerKeys.has(loc) || doesInventoryMatchShop(item, targetShop, shops);
+      });
+    }
     return allInventory.filter(item => doesInventoryMatchShop(item, targetShop, shops));
-  }, [allInventory, shops, activeShop, activeShopName, currentUserEmail, isHeadOfficeAdminView]);
+  }, [allInventory, shops, activeShop, activeShopName, currentUserEmail, isHeadOfficeAdminView, isOwnBranch]);
+  const [stockSearch, setStockSearch] = useState('');
 
   // Check IMEI across ALL Head Office inventory (not sold) so HO stock auto-detects reliably
   const matchedInventoryItem = useMemo(() => {
@@ -347,7 +361,7 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
           : {}),
         stockSource,
         // Saved with the sale so the profit survives even if the stock list is cleared later
-        buyPrice: matchedStock?.buyPrice || (isOwnBranch && stockSource === 'HO' ? costPrice : 0) || null,
+        buyPrice: matchedStock?.buyPrice || null,
         companyCommissionPercent:
           stockSource === 'Company'
             ? companyCommissionPercent(companies, loanType) || (isLesiPay(loanType) ? DEFAULT_LESI_PAY_PERCENT : 0)
@@ -421,7 +435,6 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
       setSpNumber('');
       setTypedDate('');
       setChosenSource(null);
-      setCostPrice(0);
     } catch (err: unknown) {
       alert(t('The sale was not saved: {0}', err instanceof Error ? err.message : String(err)));
     } finally {
@@ -946,24 +959,13 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
                     ) : (
                       <option value="Shop">{t('Own stock ({0})', activeShopName || t('this shop'))}</option>
                     )}
-                    {!isOwnBranch && <option value="HO">{t('Head office stock (Methmi Mobile)')}</option>}
                     <option value="Company">{t('Supplied by {0}', supplierName(loanType))}</option>
                   </select>
+                  <p className="text-[11px] text-slate-500 mt-1">{t('Head office phones fill in by themselves when you type or scan the IMEI.')}</p>
                 </div>
               )
             )}
-            {isOwnBranch && !matchedInventoryItem && (stockSource === 'HO' || loanType === 'Cash Sale') && (
-              <div>
-                <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Cost price')}</label>
-                <input
-                  type="number"
-                  min="0"
-                  value={costPrice || ''}
-                  onChange={(e) => setCostPrice(parseFloat(e.target.value) || 0)}
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-semibold"
-                />
-              </div>
-            )}
+
           </div>
 
           {/* What this sale means for the shop */}
@@ -1044,8 +1046,26 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
       <div className="glass-panel p-6 rounded-3xl space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 pb-3">
           <div>
-            <h3 className="text-base font-bold text-slate-900">{t('Phones in this shop ({0})', branchStock.filter(i => !isSoldStatus(i.status)).length)}</h3>
-            <p className="text-xs text-slate-500">{t('Sent by the main shop. Press Sell to fill in the form.')}</p>
+            <h3 className="text-base font-bold text-slate-900">
+              {isOwnBranch
+                ? t('Head office stock ({0})', branchStock.filter(i => !isSoldStatus(i.status)).length)
+                : t('Phones in this shop ({0})', branchStock.filter(i => !isSoldStatus(i.status)).length)}
+            </h3>
+            <p className="text-xs text-slate-500">
+              {isOwnBranch
+                ? t('All our phones. Type or scan the IMEI, or press Sell, to fill in the form.')
+                : t('Sent by the main shop. Press Sell to fill in the form.')}
+            </p>
+          </div>
+          <div className="relative">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={stockSearch}
+              onChange={(e) => setStockSearch(e.target.value)}
+              placeholder={t('Search model or IMEI...')}
+              className="pl-9 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none"
+            />
           </div>
         </div>
 
@@ -1053,7 +1073,13 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
           <div className="text-center py-6 text-xs text-slate-400">{t('No phones from the main shop here right now.')}</div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 max-h-72 overflow-y-auto pr-1">
-            {branchStock.filter(i => !isSoldStatus(i.status)).map(item => {
+            {branchStock
+              .filter((i) => !isSoldStatus(i.status))
+              .filter((i) => {
+                const q = stockSearch.trim().toLowerCase();
+                return !q || `${i.brand} ${i.model} ${i.imei} ${i.imei2 || ''}`.toLowerCase().includes(q);
+              })
+              .map(item => {
               const isReady = item.status === 'Allocated' || item.status === 'Available';
               return (
                 <div key={item.id} className="p-3 bg-white/80 border border-slate-200 rounded-xl flex items-center justify-between gap-2 text-xs">
@@ -1061,6 +1087,9 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
                     <div className="font-bold text-slate-900 truncate">{item.brand} {item.model} ({item.storage})</div>
                     <div className="font-mono text-[11px] text-slate-500">{t('IMEI: {0}', item.imei)}</div>
                     <div className="text-[11px] font-semibold text-red-600">{isCompanyStock(item) ? t('Lesi Pay: price at sale') : formatLKR(item.mrp)}</div>
+                    <div className={`text-[10px] font-bold ${isCompanyStock(item) ? 'text-blue-700' : 'text-emerald-700'}`}>
+                      {isCompanyStock(item) ? t('From Dialog Lesi Pay') : t('Our stock')}
+                    </div>
                   </div>
                   {isReady ? (
                     <button
