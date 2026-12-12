@@ -258,12 +258,17 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
     }
   };
 
+  // Our own branches pick from the Staff list (monthly targets); a partner types their own staff
+  const ourStaffNames = useMemo(
+    () => Array.from(new Set(staffProfiles.filter((p) => p.active !== false).map((p) => p.name.trim()).filter(Boolean))).sort(),
+    [staffProfiles]
+  );
   const staffSuggestions = useMemo(() => {
     const names = new Set<string>();
     submissions.forEach((s) => s.enteredBy && names.add(s.enteredBy));
-    if (isOwnBranch) staffProfiles.forEach((p) => names.add(p.name));
     return Array.from(names).sort();
-  }, [submissions, staffProfiles, isOwnBranch]);
+  }, [submissions]);
+  const pickFromStaffList = isOwnBranch && ourStaffNames.length > 0;
 
   // Balance between this shop and the main shop
   const settlement = useMemo(() => {
@@ -922,6 +927,19 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
             <div>
               <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Sold by (staff name) *')}</label>
+              {pickFromStaffList ? (
+                <select
+                  required
+                  value={ourStaffNames.includes(enteredBy) ? enteredBy : ''}
+                  onChange={(e) => setEnteredBy(e.target.value)}
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm"
+                >
+                  <option value="">{t('Choose staff member')}</option>
+                  {ourStaffNames.map((n) => (
+                    <option key={n} value={n}>{n}</option>
+                  ))}
+                </select>
+              ) : (
               <input
                 type="text"
                 required
@@ -930,6 +948,7 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
                 onChange={(e) => setEnteredBy(e.target.value)}
                 className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm"
               />
+              )}
               <datalist id="branch-staff-names">
                 {staffSuggestions.map((name) => (
                   <option key={name} value={name} />

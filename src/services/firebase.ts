@@ -117,6 +117,13 @@ export async function resolveAuthUser(firebaseUser: User): Promise<AuthUser> {
  * Changes the signed-in user's password. Firebase asks for the current password again first.
  * Clears the shop's "must change password" flag when that applies.
  */
+/** Checks the signed-in admin's own password again before a delete. Nothing is stored. */
+export async function confirmAdminPassword(password: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.email) throw Object.assign(new Error('Not signed in'), { code: 'auth/no-current-user' });
+  await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
+}
+
 export async function changeOwnPassword(currentPassword: string, newPassword: string, shopId?: string): Promise<void> {
   const user = auth.currentUser;
   if (!user || !user.email) throw Object.assign(new Error('Not signed in'), { code: 'auth/no-current-user' });

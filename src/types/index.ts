@@ -200,6 +200,12 @@ export interface StaffProfile {
   totalActivations?: number;
   pendingFee?: number;
   paidFee?: number;
+  /** Units a month that are part of the salary (default 30) */
+  monthlyTarget?: number;
+  /** Units a month for the special bonus (default 50) */
+  specialTarget?: number;
+  /** Bonus paid when the special target is reached (default Rs. 10,000) */
+  specialBonus?: number;
 }
 
 export interface NicClearItem {

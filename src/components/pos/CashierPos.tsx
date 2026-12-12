@@ -100,21 +100,19 @@ export const CashierPos: React.FC<CashierPosProps> = ({
 
   const [staffName, setStaffName] = useState(() => {
     try {
-      return localStorage.getItem('methmi_last_pos_staff') || cashierName;
+      return localStorage.getItem('methmi_last_pos_staff') || '';
     } catch {
-      return cashierName;
+      return '';
     }
   });
-  // Every name used before shows in the list, so it only has to be typed once
+  // Staff are picked from the Staff list only (for the monthly targets)
   const staffSuggestions = useMemo(() => {
-    const names = new Set<string>([cashierName]);
-    staffList.forEach((p) => names.add(p.name));
-    mainSales.forEach((s) => s.staffName && names.add(s.staffName));
-    return Array.from(names).filter(Boolean).sort();
-  }, [staffList, mainSales, cashierName]);
-  // null = use the staff member's normal fee
-  const [typedStaffFee, setTypedStaffFee] = useState<number | null>(null);
-  const staffFee = typedStaffFee ?? (Number(staffList.find((p) => p.name === staffName)?.defaultFee) || 0);
+    const names = Array.from(new Set(staffList.map((p) => p.name.trim()).filter(Boolean))).sort();
+    return names.length ? names : [cashierName].filter(Boolean);
+  }, [staffList, cashierName]);
+  useEffect(() => {
+    if (staffSuggestions.length && !staffSuggestions.includes(staffName)) setStaffName('');
+  }, [staffSuggestions, staffName]);
   const [paymentMethod, setPaymentMethod] = useState<string>('Cash');
   const [downPayment, setDownPayment] = useState<number>(0);
   const [docFee, setDocFee] = useState<number>(0);
@@ -305,7 +303,6 @@ export const CashierPos: React.FC<CashierPosProps> = ({
 
   const handleStaffChange = (name: string) => {
     setStaffName(name);
-    setTypedStaffFee(null);
   };
 
   // Saves a new company, or new fee / commission settings for an existing one
@@ -497,7 +494,8 @@ export const CashierPos: React.FC<CashierPosProps> = ({
         changeGiven: changeDue,
         cashierName: staffName.trim() || cashierName,
         staffName: staffName.trim() || cashierName,
-        staffFee: staffFee || 0,
+        // No per-sale staff fee any more: staff work to a monthly target
+        staffFee: 0,
         staffFeeSet: true,
         ...(companyDue > 0
           ? { companyDue, companyDueDate: shiftDay(dateStr, paybackDays), companyDueReceived: false }
@@ -562,7 +560,6 @@ export const CashierPos: React.FC<CashierPosProps> = ({
       setCashReceived(0);
       setIsCashReceivedManual(false);
       setRemarks('');
-      setTypedStaffFee(null);
       setInvoiceNo(generateInvoiceNo());
       setTimeout(() => setSuccessBanner(null), 5000);
     } catch (err: unknown) {
@@ -974,31 +971,17 @@ export const CashierPos: React.FC<CashierPosProps> = ({
 
                 <div>
                   <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Staff member')}</label>
-                  <input
-                    type="text"
-                    list="pos-staff-names"
+                  <select
+                    required
                     value={staffName}
                     onChange={(e) => handleStaffChange(e.target.value)}
-                    onFocus={(e) => e.target.select()}
                     className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
-                  />
-                  <datalist id="pos-staff-names">
+                  >
+                    <option value="">{t('Choose staff member')}</option>
                     {staffSuggestions.map((name) => (
-                      <option key={name} value={name} />
+                      <option key={name} value={name}>{name}</option>
                     ))}
-                  </datalist>
-                </div>
-
-                <div>
-                  <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Staff fee')}</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={staffFee || ''}
-                    onChange={(e) => setTypedStaffFee(parseFloat(e.target.value) || 0)}
-                    placeholder="0"
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-red-500"
-                  />
+                  </select>
                 </div>
 
                 <div>
