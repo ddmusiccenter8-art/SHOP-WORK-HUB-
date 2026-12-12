@@ -28,6 +28,8 @@ import {
   getStockSource,
   isCashSaleSubmission,
   isSoldStatus,
+  monthlyActivations,
+  saleBalance,
   type StockSource,
   roundCurrency
 } from '../../utils';
@@ -42,6 +44,9 @@ interface BranchDashboardProps {
   currentUserEmail?: string;
   isHeadOfficeAdminView?: boolean;
 }
+
+/** Who supplies the phone for a finance plan: Lesi Pay phones come from Dialog. */
+const supplierName = (plan?: string) => (isLesiPay(plan) ? 'Dialog (Lesi Pay)' : String(plan || '').trim() || 'finance company');
 
 export const BranchDashboard: React.FC<BranchDashboardProps> = ({
   currentShopName = 'Methmi Mobile - Serunuwara',
@@ -188,7 +193,7 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
       : 'HO'
     : chosenSource === 'Shop' && isOwnBranch
     ? 'HO'
-    : chosenSource ?? (isLesiPay(loanType) ? 'Company' : isOwnBranch ? 'HO' : 'Shop');
+    : chosenSource ?? (isOwnBranch ? 'HO' : 'Shop');
   const loanCommissionPct = stockSource === 'Company' ? lesiProfitPct : hoProfitPct;
 
   // Live financial preview for the submission form
@@ -244,6 +249,11 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
   const settlement = useMemo(() => {
     return calculateShopLedgerSummary(submissions, activeShop);
   }, [submissions, activeShop]);
+
+  // Finance activations this month (Lesi Pay, Fintrex, ...)
+  const thisMonth = today.slice(0, 7);
+  const activations = useMemo(() => monthlyActivations(submissions, thisMonth), [submissions, thisMonth]);
+  const activationTotal = activations.reduce((n, a) => n + a.count, 0);
 
   const awaitingBranchConfirmCount = useMemo(
     () => submissions.filter(s => s.workflowStage === 'payment_sent').length,
@@ -621,6 +631,26 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
         </div>
       </div>
 
+      {/* Finance activations this month */}
+      <div className="bg-white/80 border border-slate-200 rounded-3xl p-4 sm:p-5 shadow-sm">
+        <div className="flex items-baseline justify-between gap-2 mb-3">
+          <h3 className="text-sm font-bold text-slate-900">{t('Activations this month ({0})', thisMonth)}</h3>
+          <span className="text-xs text-slate-500">{t('{0} in total', activationTotal)}</span>
+        </div>
+        {activations.length === 0 ? (
+          <div className="text-xs text-slate-400">{t('No finance activations yet this month.')}</div>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {activations.map((a) => (
+              <div key={a.name} className="px-3 py-2 rounded-xl bg-blue-50 border border-blue-200 text-blue-900">
+                <div className="text-[11px] font-semibold">{a.name}</div>
+                <div className="text-lg font-bold tabular-nums">{a.count}</div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       {/* New Submission Form Modal / Collapsible */}
       {showNewEntry && (
         <form onSubmit={handleSubmitEntry} className="glass-panel p-6 rounded-3xl space-y-4 animate-fade-in border-2 border-red-500/20">
@@ -852,22 +882,34 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
                 ))}
               </datalist>
             </div>
-            {!matchedInventoryItem && loanType !== 'Cash Sale' && (
+            {matchedInventoryItem ? (
               <div>
                 <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Whose phone is it?')}</label>
-                <select
-                  value={stockSource}
-                  onChange={(e) => setChosenSource(e.target.value as StockSource)}
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm"
-                >
-                  <option value="Company">{t('Supplied by the finance company (Lesi Pay)')}</option>
-                  {isOwnBranch ? (
-                    <option value="HO">{t('Our stock (not in the stock list)')}</option>
-                  ) : (
-                    <option value="Shop">{t("This shop's own stock")}</option>
-                  )}
-                </select>
+                <div className="w-full px-3 py-2 bg-emerald-50 border border-emerald-300 rounded-xl text-sm font-semibold text-emerald-800">
+                  {stockSource === 'Company'
+                    ? t('Supplied by {0} (found by IMEI)', supplierName(isLesiPay(matchedInventoryItem.category) ? LESI_PAY : matchedInventoryItem.category || loanType))
+                    : t('Head office stock (found by IMEI)')}
+                </div>
               </div>
+            ) : (
+              loanType !== 'Cash Sale' && (
+                <div>
+                  <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Whose phone is it?')}</label>
+                  <select
+                    value={stockSource}
+                    onChange={(e) => setChosenSource(e.target.value as StockSource)}
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm"
+                  >
+                    {isOwnBranch ? (
+                      <option value="HO">{t('Our stock (Methmi Mobile)')}</option>
+                    ) : (
+                      <option value="Shop">{t('Own stock ({0})', activeShopName || t('this shop'))}</option>
+                    )}
+                    {!isOwnBranch && <option value="HO">{t('Head office stock (Methmi Mobile)')}</option>}
+                    <option value="Company">{t('Supplied by {0}', supplierName(loanType))}</option>
+                  </select>
+                </div>
+              )
             )}
             {isOwnBranch && !matchedInventoryItem && (stockSource === 'HO' || loanType === 'Cash Sale') && (
               <div>
@@ -910,10 +952,21 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
                       <div className="text-slate-500">{stockSource === 'Shop' ? t('Cash already collected') : t('Cash to hand to main shop')}</div>
                       <div className="font-bold">{formatLKR(downPayment + docFee)}</div>
                     </div>
-                    <div>
-                      <div className="text-slate-500">{t('Main shop pays this shop')}</div>
-                      <div className="font-bold text-sm">{formatLKR(liveLoanPreview.settlement)}</div>
-                    </div>
+                    {stockSource === 'Shop' || liveLoanPreview.settlement >= downPayment + docFee ? (
+                      <div>
+                        <div className="text-slate-500">{t('Main shop pays this shop')}</div>
+                        <div className="font-bold text-sm text-emerald-700">
+                          {formatLKR(stockSource === 'Shop' ? liveLoanPreview.settlement : liveLoanPreview.settlement - downPayment - docFee)}
+                        </div>
+                      </div>
+                    ) : (
+                      <div>
+                        <div className="text-slate-500">{t('This shop pays main shop')}</div>
+                        <div className="font-bold text-sm text-rose-700">
+                          {formatLKR(downPayment + docFee - liveLoanPreview.settlement)}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -1105,14 +1158,25 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
                       {!isOwnBranch && <div className="text-[11px] text-emerald-700">{t('Commission {0}', formatLKR(sale.shopCommission || 0))}</div>}
                     </>
                   ) : (
-                    <>
-                      <div className="text-[11px] text-emerald-700 font-semibold">{t('Main shop pays: {0}', formatLKR(sale.settledAmount ?? effectiveSettlement))}
-                      </div>
-                      {(sale.downPayment > 0 || docCharge > 0) && (
-                        <div className="text-[11px] text-slate-500">{t('Down payment + doc fee: {0}', formatLKR((sale.downPayment || 0) + docCharge))}
-                        </div>
-                      )}
-                    </>
+                    (() => {
+                      const bal = saleBalance(sale, sale.settledAmount ?? effectiveSettlement);
+                      const ours = getStockSource(sale) !== 'Shop';
+                      return (
+                        <>
+                          {(sale.downPayment > 0 || docCharge > 0) && (
+                            <div className="text-[11px] text-slate-500">{t('Collected (down payment + doc fee): {0}', formatLKR(bal.collected))}</div>
+                          )}
+                          {ours && !isOwnBranch && (
+                            <div className="text-[11px] text-slate-500">{t('Shop commission: {0}', formatLKR(bal.shopShare))}</div>
+                          )}
+                          {bal.toMainShop > 0 ? (
+                            <div className="text-[11px] text-rose-700 font-bold">{t('Pay to main shop: {0}', formatLKR(bal.toMainShop))}</div>
+                          ) : (
+                            <div className="text-[11px] text-emerald-700 font-bold">{t('Main shop pays: {0}', formatLKR(bal.toShop))}</div>
+                          )}
+                        </>
+                      );
+                    })()
                   )}
                 </div>
 

@@ -30,6 +30,7 @@ import {
   isCashSaleSubmission,
   isWithinCurrentMonthOrRecent,
   playSound,
+  saleBalance,
 } from '../../utils';
 import { isDayInRange, localDateStr, useToday } from '../../utils/dates';
 import { analyzeBranchSale, findShopForSale, findStockForSale, indexInventory } from '../../utils/profit';
@@ -392,12 +393,29 @@ export const AdminSubmissionsManager: React.FC = () => {
                     <div className="text-[11px] font-semibold text-slate-800">{t('Shop pays us: {0}', formatLKR(cashSaleDue(sale)))}</div>
                   ) : (
                     <>
-                      <div className="text-[11px] font-semibold text-slate-800">{t('We pay the shop: {0}', formatLKR(sale.settledAmount ?? effectiveSettlement))}
-                        {sale.manualCommission !== undefined && <span className="font-normal text-slate-500">{' '}{t('(typed in)')}</span>}
-                      </div>
-                      {(sale.downPayment > 0 || docCharge > 0) && (
-                        <div className="text-[11px] text-slate-500">{t('Down payment + doc fee: {0}', formatLKR((sale.downPayment || 0) + docCharge))}</div>
-                      )}
+                      {(() => {
+                        const bal = saleBalance(sale, sale.settledAmount ?? effectiveSettlement);
+                        const ours = getStockSource(sale) !== 'Shop';
+                        return (
+                          <>
+                            {(sale.downPayment > 0 || docCharge > 0) && (
+                              <div className="text-[11px] text-slate-500">{t('Shop collected: {0}', formatLKR(bal.collected))}</div>
+                            )}
+                            {ours && bal.shopShare > 0 && (
+                              <div className="text-[11px] text-slate-500">{t('Shop commission: {0}', formatLKR(bal.shopShare))}
+                                {sale.manualCommission !== undefined && <span>{' '}{t('(typed in)')}</span>}
+                              </div>
+                            )}
+                            {bal.toMainShop > 0 ? (
+                              <div className="text-[11px] font-bold text-rose-700">{t('Shop owes us: {0}', formatLKR(bal.toMainShop))}</div>
+                            ) : (
+                              <div className="text-[11px] font-bold text-emerald-700">{t('We pay the shop: {0}', formatLKR(bal.toShop))}
+                                {!ours && sale.manualCommission !== undefined && <span className="font-normal text-slate-500">{' '}{t('(typed in)')}</span>}
+                              </div>
+                            )}
+                          </>
+                        );
+                      })()}
                     </>
                   )}
                   {result.costMissing ? (

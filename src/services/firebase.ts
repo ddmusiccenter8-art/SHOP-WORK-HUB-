@@ -61,7 +61,10 @@ const ADMIN_EMAILS = [
  */
 export async function resolveAuthUser(firebaseUser: User): Promise<AuthUser> {
   const userEmail = (firebaseUser.email || '').trim().toLowerCase();
-  const isAdmin = userEmail.includes('admin') || ADMIN_EMAILS.includes(userEmail);
+  // Only the Head Office emails are admin. An email that merely contains "admin" is NOT
+  // admin if Head Office registered it as a shop or cashier login.
+  let isAdmin = ADMIN_EMAILS.includes(userEmail);
+  const looksLikeAdmin = !isAdmin && userEmail.includes('admin');
 
   let isCashier = userEmail.includes('cashier') || userEmail.includes('pos');
   let shopName: string | undefined;
@@ -89,6 +92,9 @@ export async function resolveAuthUser(firebaseUser: User): Promise<AuthUser> {
         const raw = shopDoc.data() as Record<string, unknown>;
         if (raw.role || raw.isCashier !== undefined) isCashier = Boolean(normalized.isCashier);
         mustChangePassword = raw.mustChangePassword === true;
+      } else if (looksLikeAdmin) {
+        // Old Head Office login that is not in the shop list
+        isAdmin = true;
       }
     } catch (err) {
       console.warn("Shop profile lookup warning:", err);

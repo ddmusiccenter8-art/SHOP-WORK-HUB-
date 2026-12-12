@@ -794,3 +794,47 @@ export function playSound(type: 'beep' | 'error' | 'success') {
     // Ignore audio errors on muted browser
   }
 }
+
+/**
+ * Who owes whom for one branch sale.
+ * - Our stock (HO / finance-company supplied): the shop's cashier collected the cash,
+ *   keeps its commission and hands the rest to the main shop.
+ * - The shop's own stock: the main shop pays the shop what is left after its cut.
+ */
+export interface SaleBalance {
+  /** cash the shop's cashier took from the customer */
+  collected: number;
+  /** what the shop keeps / earns on this sale */
+  shopShare: number;
+  /** what the shop must hand to the main shop */
+  toMainShop: number;
+  /** what the main shop must pay the shop */
+  toShop: number;
+}
+
+export function saleBalance(sale: SaleSubmission, settlement: number): SaleBalance {
+  if (isCashSaleSubmission(sale)) {
+    const collected = Number(sale.cashSalePrice) || Number(sale.mrp) || 0;
+    return { collected, shopShare: Number(sale.shopCommission) || 0, toMainShop: cashSaleDue(sale), toShop: 0 };
+  }
+  const collected = roundCurrency((Number(sale.downPayment) || 0) + (Number(sale.docFee ?? sale.document) || 0));
+  const share = Number(settlement) || 0;
+  if (getStockSource(sale) === 'Shop') {
+    return { collected, shopShare: share, toMainShop: 0, toShop: roundCurrency(Math.max(0, share)) };
+  }
+  const net = roundCurrency(share - collected);
+  return { collected, shopShare: share, toMainShop: Math.max(0, -net), toShop: Math.max(0, net) };
+}
+
+/** Finance activations (Lesi Pay, Fintrex, ...) in one month, by company. Cash sales and rejected ones are left out. */
+export function monthlyActivations(sales: SaleSubmission[], month: string): Array<{ name: string; count: number }> {
+  const counts = new Map<string, number>();
+  sales.forEach((s) => {
+    if (s.status === 'rejected' || isCashSaleSubmission(s)) return;
+    const day = s.originalDate || localDateStr(s.timestampMs);
+    if (!day || !day.startsWith(month)) return;
+    const name = String(s.loanType || '').trim() || 'Other';
+    counts.set(name, (counts.get(name) || 0) + 1);
+  });
+  return Array.from(counts, ([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+}

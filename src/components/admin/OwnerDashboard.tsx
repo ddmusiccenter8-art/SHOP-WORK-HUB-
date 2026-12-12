@@ -21,7 +21,7 @@ import { useBranchSales, useCollection, useInventory, useMainSales, useShops, us
 import { companyCommissionPercent, useFinanceCompanies } from '../../services/financeCompanies';
 import { deleteSaleAndRestoreStock } from '../../services/stockRestore';
 import { downloadFullBackup } from '../../services/backup';
-import { calculateShopLedgerSummary, formatLKR, isWithinCurrentMonthOrRecent, playSound } from '../../utils';
+import { calculateShopLedgerSummary, formatLKR, isWithinCurrentMonthOrRecent, monthlyActivations, playSound } from '../../utils';
 import { isDayInRange, localDateStr, useToday, type DateRangeKey } from '../../utils/dates';
 import { analyzeBranchSale, analyzeMainSale, findShopForSale, findStockForSale, indexInventory, type ProfitResult } from '../../utils/profit';
 import { StatCard } from '../common/StatCard';
@@ -336,6 +336,14 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onNavigate }) =>
                     <td className="py-2.5 pr-3 text-left">
                       <div className="font-semibold text-slate-900">{name}</div>
                       <div className="text-[11px] text-slate-500">{shop?.ownership === 'own' ? t('My own branch') : t('Partner shop')}</div>
+                      {(() => {
+                        const acts = monthlyActivations(rows.map((r) => r.sale), today.slice(0, 7));
+                        return acts.length > 0 ? (
+                          <div className="text-[11px] text-blue-700 font-semibold">
+                            {t('This month: {0}', acts.map((a) => `${a.name} ${a.count}`).join(' · '))}
+                          </div>
+                        ) : null;
+                      })()}
                     </td>
                     <td className="py-2.5 px-3">{period.length}</td>
                     <td className="py-2.5 px-3 whitespace-nowrap">{money(sum(period, (r) => r.profit))}</td>
