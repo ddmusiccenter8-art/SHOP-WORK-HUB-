@@ -18,6 +18,7 @@ Uploading code never changes Firestore data: the app only writes when someone sa
 | --- | --- |
 | Main shop, our phone | price - cost - staff fee |
 | Dialog Lesi Pay phone (supplied by Dialog) | 7% of MRP - staff fee |
+| Our own phone sold on Lesi Pay | price - 4% of price (Dialog keeps it) - cost. Dialog pays price - down payment - 4% within 14 days |
 | Partner shop, our phone | price - cost - partner commission |
 | Partner shop, Lesi Pay phone | 7% of MRP - partner commission |
 | Partner shop, its own phone | our fee (% of MRP) |

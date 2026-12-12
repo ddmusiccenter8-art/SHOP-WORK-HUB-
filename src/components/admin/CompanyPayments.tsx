@@ -47,7 +47,9 @@ export function listCompanyPayments(
       collectionName: 'sales',
       company: s.loanType || '',
       label: `${s.shopName} · ${s.customerName}`,
-      amount: roundCurrency(Math.max(0, (Number(s.mrp) || 0) - (Number(s.downPayment) || 0))),
+      amount: roundCurrency(
+        Math.max(0, (Number(s.mrp) || 0) * (1 - (Number(s.companyFeePercent) || 0) / 100) - (Number(s.downPayment) || 0))
+      ),
       dueDate: shiftDay(day, days),
     });
   });
@@ -83,7 +85,7 @@ export const CompanyPayments: React.FC<{ payments: CompanyPayment[]; today: stri
             <Landmark className="w-5 h-5 text-blue-700" />
             {t('Finance companies still to pay us')}
           </h2>
-          <p className="text-xs text-slate-500">{t('Our own phones sold on Lesi Pay: the company pays the price minus the down payment.')}</p>
+          <p className="text-xs text-slate-500">{t('Our own phones sold on Lesi Pay: the company pays the price, less the down payment and its cut (Lesi Pay 4%).')}</p>
         </div>
         <div className="text-right">
           <div className="text-lg font-bold text-slate-900">{formatLKR(total)}</div>

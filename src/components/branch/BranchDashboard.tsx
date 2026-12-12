@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { db, collection, doc, runTransaction, updateDoc } from '../../services/firebase';
 import { useBranchSales, useInventory, useShops, useStaffProfiles } from '../../services/liveData';
-import { companyCommissionPercent, useFinanceCompanies } from '../../services/financeCompanies';
+import { companyCommissionPercent, companyOwnStockFeePercent, useFinanceCompanies } from '../../services/financeCompanies';
 import type { SaleSubmission, RegisteredShop } from '../../types';
 import {
   formatLKR,
@@ -337,7 +337,10 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
             ? companyCommissionPercent(companies, loanType) || (isLesiPay(loanType) ? DEFAULT_LESI_PAY_PERCENT : 0)
             : undefined,
         enteredBy: enteredBy.trim(),
-        ...(isLesiPay(loanType) && stockSource === 'HO' ? { companyDueReceived: false } : {}),
+        // Our phone on Lesi Pay: Dialog keeps a % of MRP and pays us the rest later
+        ...(isLesiPay(loanType) && stockSource === 'HO'
+          ? { companyDueReceived: false, companyFeePercent: companyOwnStockFeePercent(companies, loanType) }
+          : {}),
         // Only our own branch staff are on our fee list; a partner pays their own staff
         staffName: isOwnBranch ? enteredBy.trim() || undefined : undefined,
         inventoryDocId: matchedStock?.id || null,

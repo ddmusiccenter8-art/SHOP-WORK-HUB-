@@ -61,6 +61,8 @@ export interface SaleSubmission {
   /** Person at the branch / partner shop who entered the sale */
   enteredBy?: string;
   companyDueReceived?: boolean;
+  /** % of MRP the finance company keeps on our own phone (Lesi Pay: 4) */
+  companyFeePercent?: number;
   staffName?: string;
   staffFee?: number;
   staffFeeSet?: boolean;
@@ -160,6 +162,8 @@ export interface MainShopSale {
   leaseFee?: number;
   /** Loan amount the finance company still has to pay us for our own phones (Lesi Pay) */
   companyDue?: number;
+  /** What the finance company keeps from the price of our own phones (Lesi Pay: 4% of MRP) */
+  companyFee?: number;
   companyDueDate?: string;
   companyDueReceived?: boolean;
   staffName?: string;

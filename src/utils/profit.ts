@@ -5,6 +5,8 @@ export const LESI_PAY = 'Dialog Lesi Pay';
 export const DEFAULT_LESI_PAY_PERCENT = 7;
 /** Dialog pays the loan amount for our own phones sold on Lesi Pay after this many days */
 export const DEFAULT_LESI_PAYBACK_DAYS = 14;
+/** Dialog keeps this % of MRP when it pays us for our own phones sold on Lesi Pay */
+export const DEFAULT_LESI_OWN_STOCK_FEE_PERCENT = 4;
 
 export const isLesiPay = (name?: string) => String(name || '').trim().toLowerCase() === LESI_PAY.toLowerCase();
 
@@ -80,7 +82,8 @@ export function analyzeMainSale(sale: MainShopSale, rateFor: CommissionRateLooku
     companyIncome: roundCurrency(companyIncome),
     partnerCommission: 0,
     staffFee,
-    profit: roundCurrency(grossProfit - (Number(sale.leaseFee) || 0) - staffFee),
+    // The finance company's cut on our own phones (Lesi Pay keeps 4% of MRP)
+    profit: roundCurrency(grossProfit - (Number(sale.leaseFee) || 0) - (Number(sale.companyFee) || 0) - staffFee),
     costMissing,
   };
 }
@@ -141,11 +144,13 @@ export function analyzeBranchSale(
     };
   }
 
+  // Our phone on Lesi Pay: Dialog keeps a % of MRP before paying us
+  const companyFee = roundCurrency(mrp * ((Number(sale.companyFeePercent) || 0) / 100));
   return {
     ...base,
     cost,
     partnerCommission: commission,
-    profit: roundCurrency((cost > 0 ? mrp - cost - commission : 0) - staffFee),
+    profit: roundCurrency((cost > 0 ? mrp - cost - commission - companyFee : 0) - staffFee),
     costMissing: cost <= 0,
   };
 }

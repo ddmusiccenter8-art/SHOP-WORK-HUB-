@@ -594,4 +594,10 @@ export const ta: Record<string, string> = {
   "Forgot password?": "கடவுச்சொல் மறந்ததா?",
   "Days until they pay us for our own phones": "நமது போன்களுக்கு அவர்கள் எத்தனை நாட்களில் செலுத்துவார்கள்",
   "0 = not tracked. Dialog Lesi Pay is 14 days.": "0 = கண்காணிக்கப்படாது. Dialog Lesi Pay 14 நாட்கள்.",
+  "Our own phones sold on Lesi Pay: the company pays the price, less the down payment and its cut (Lesi Pay 4%).": "Lesi Pay இல் விற்ற நமது போன்கள்: நிறுவனம் விலையிலிருந்து முன்பணமும் அதன் பங்கும் (Lesi Pay 4%) போக செலுத்தும்.",
+  "{0} keeps": "{0} வைத்துக்கொள்வது",
+  "{0} pays us in {1} days": "{0} {1} நாட்களில் நமக்குச் செலுத்துவது",
+  "Our profit on this bill": "இந்தப் பில்லில் நமது லாபம்",
+  "They keep on our own phones (% of MRP)": "நமது போன்களில் அவர்கள் வைத்துக்கொள்வது (MRP இல் %)",
+  "Dialog Lesi Pay keeps 4%. Bills already saved keep their old amount.": "Dialog Lesi Pay 4% வைத்துக்கொள்ளும். ஏற்கனவே சேமித்த பில்களில் பழைய தொகையே இருக்கும்.",
 };

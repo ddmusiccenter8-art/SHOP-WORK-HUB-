@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { db, collection, addDoc, updateDoc, deleteDoc, doc, runTransaction } from '../../services/firebase';
 import { useInventory, useMainSales, useStaffProfiles } from '../../services/liveData';
-import { companyCommissionPercent, companyPaybackDays, useFinanceCompanies, type FinanceCompany } from '../../services/financeCompanies';
+import { companyCommissionPercent, companyOwnStockFeePercent, companyPaybackDays, useFinanceCompanies, type FinanceCompany } from '../../services/financeCompanies';
 import type { InventoryItem, MainShopSale } from '../../types';
 import { formatLKR, playSound, normalizeMainShopSale, cleanForFirestore, isSoldStatus, roundCurrency } from '../../utils';
 import { localDateStr, shiftDay, useToday } from '../../utils/dates';
@@ -129,6 +129,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
   const [newCompanyDocFee, setNewCompanyDocFee] = useState<number>(0);
   const [newCompanyCommission, setNewCompanyCommission] = useState<number>(0);
   const [newCompanyPayback, setNewCompanyPayback] = useState<number>(0);
+  const [newCompanyOwnFee, setNewCompanyOwnFee] = useState<number>(0);
   const [editingCompany, setEditingCompany] = useState<FinanceCompany | null>(null);
   const [isSavingCompany, setIsSavingCompany] = useState(false);
 
@@ -325,6 +326,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
         defaultDocFee: Number(newCompanyDocFee) || 0,
         commissionPercent: Number(newCompanyCommission) || 0,
         paybackDays: Number(newCompanyPayback) || 0,
+        ownStockFeePercent: Number(newCompanyOwnFee) || 0,
       };
       if (editingCompany?.docId) {
         await updateDoc(doc(db, 'pos_finance_companies', editingCompany.docId), settings);
@@ -357,6 +359,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
     setNewCompanyDocFee(company?.defaultDocFee ?? 0);
     setNewCompanyCommission(company?.commissionPercent ?? 0);
     setNewCompanyPayback(company?.paybackDays ?? 0);
+    setNewCompanyOwnFee(company?.ownStockFeePercent ?? 0);
   };
 
   const handleDeleteCustomCompany = async (company: FinanceCompany) => {
@@ -380,6 +383,11 @@ export const CashierPos: React.FC<CashierPosProps> = ({
   const autoAmountReceived = isFinanceOrInstallment ? downPayment + docFee : mrpTotal;
   const effectiveAmountReceived = isCashReceivedManual ? cashReceived : autoAmountReceived;
   const financedBalance = Math.max(0, mrpTotal - downPayment);
+  // Our own phones on a finance plan: the company keeps a % of MRP and pays the rest after N days
+  const ownStockValue = billItems.reduce((sum, b) => sum + (b.companySupplied ? 0 : Number(b.mrp) || 0), 0);
+  const paybackDays = companyPaybackDays(allSaleModes, saleType);
+  const ownStockFee = roundCurrency(ownStockValue * (companyOwnStockFeePercent(allSaleModes, saleType) / 100));
+  const companyDue = paybackDays > 0 ? roundCurrency(Math.max(0, ownStockValue - (downPayment || 0) - ownStockFee)) : 0;
   const changeDue = isFinanceOrInstallment ? 0 : Math.max(0, roundCurrency(effectiveAmountReceived - mrpTotal));
 
   // Update individual bill item field cleanly
@@ -433,10 +441,6 @@ export const CashierPos: React.FC<CashierPosProps> = ({
     try {
       const now = new Date();
       const dateStr = localDateStr(now);
-      // Our own phones on a finance plan: the company pays us the rest (price - down payment) after N days
-      const paybackDays = companyPaybackDays(allSaleModes, saleType);
-      const ownStockValue = billItems.reduce((sum, b) => sum + (b.companySupplied ? 0 : Number(b.mrp) || 0), 0);
-      const companyDue = paybackDays > 0 ? roundCurrency(Math.max(0, ownStockValue - (downPayment || 0))) : 0;
       const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       const nowMs = Date.now();
       const cleanSp = spNumber.trim();
@@ -498,6 +502,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
         ...(companyDue > 0
           ? { companyDue, companyDueDate: shiftDay(dateStr, paybackDays), companyDueReceived: false }
           : {}),
+        ...(ownStockFee > 0 ? { companyFee: ownStockFee } : {}),
         branch: branchName,
         time: timeStr,
         timestamp: nowMs,
@@ -1123,6 +1128,27 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                 </div>
               </div>
 
+              {companyDue > 0 && (
+                <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-900 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div>
+                    <div className="text-blue-700">{t('{0} keeps', saleType)}</div>
+                    <div className="font-bold">{formatLKR(ownStockFee)}</div>
+                  </div>
+                  <div>
+                    <div className="text-blue-700">{t('{0} pays us in {1} days', saleType, paybackDays)}</div>
+                    <div className="font-bold">{formatLKR(companyDue)}</div>
+                  </div>
+                  <div>
+                    <div className="text-blue-700">{t('Our profit on this bill')}</div>
+                    <div className="font-bold">
+                      {billItems.some((b) => !b.companySupplied && !(b.buyPrice > 0))
+                        ? t('Enter the cost to count the profit')
+                        : formatLKR(ownStockValue - ownStockFee - buyTotal)}
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <div>
                 <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Notes')}</label>
                 <input
@@ -1268,6 +1294,20 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-semibold"
                 />
                 <p className="text-[11px] text-slate-500 mt-1">{t('0 = not tracked. Dialog Lesi Pay is 14 days.')}</p>
+              </div>
+
+              <div>
+                <label className="text-slate-700 font-semibold block mb-1">{t('They keep on our own phones (% of MRP)')}</label>
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  value={newCompanyOwnFee || ''}
+                  onChange={(e) => setNewCompanyOwnFee(parseFloat(e.target.value) || 0)}
+                  placeholder="0"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-semibold"
+                />
+                <p className="text-[11px] text-slate-500 mt-1">{t('Dialog Lesi Pay keeps 4%. Bills already saved keep their old amount.')}</p>
               </div>
 
               <div className="grid grid-cols-2 gap-3 items-center">

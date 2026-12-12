@@ -594,4 +594,10 @@ export const si: Record<string, string> = {
   "Forgot password?": "මුරපදය අමතකද?",
   "Days until they pay us for our own phones": "අපේම දුරකථන වලට ඔවුන් ගෙවන්නේ දින කීයකින්ද",
   "0 = not tracked. Dialog Lesi Pay is 14 days.": "0 = track කරන්නේ නැහැ. Dialog Lesi Pay දින 14යි.",
+  "Our own phones sold on Lesi Pay: the company pays the price, less the down payment and its cut (Lesi Pay 4%).": "Lesi Pay එකෙන් විකුණූ අපේම දුරකථන: සමාගම මිලෙන් මුල් ගෙවීමයි ඔවුන්ගේ කොටසයි (Lesi Pay 4%) අඩු කරලා ගෙවනවා.",
+  "{0} keeps": "{0} තියාගන්නා ගාණ",
+  "{0} pays us in {1} days": "{0} දින {1}කින් අපට ගෙවන ගාණ",
+  "Our profit on this bill": "මේ බිලේ අපේ ලාභය",
+  "They keep on our own phones (% of MRP)": "අපේම දුරකථන වලින් ඔවුන් තියාගන්නා ගාණ (MRP එකෙන් %)",
+  "Dialog Lesi Pay keeps 4%. Bills already saved keep their old amount.": "Dialog Lesi Pay 4%ක් තියාගන්නවා. දැනට සුරකින ලද බිල්වල පරණ ගාණමයි තියෙන්නේ.",
 };
