@@ -34,6 +34,27 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
   }, []);
 
   // Firebase emails a link where the shop sets its own password; we never see it
+  // 3 wrong passwords lock this email on this device for 15 minutes; Firebase also blocks repeated tries
+  const LOCK_KEY = 'methmi_login_fails';
+  const readFails = (): Record<string, { count: number; until: number }> => {
+    try {
+      return JSON.parse(localStorage.getItem(LOCK_KEY) || '{}');
+    } catch {
+      return {};
+    }
+  };
+  const writeFails = (data: Record<string, { count: number; until: number }>) => {
+    try {
+      localStorage.setItem(LOCK_KEY, JSON.stringify(data));
+    } catch {
+      // Lock only lasts for this visit
+    }
+  };
+  const lockedUntil = (key: string) => {
+    const until = readFails()[key]?.until || 0;
+    return until > Date.now() ? until : 0;
+  };
+
   const handleSendReset = async () => {
     setErrorMsg(null);
     setInfoMsg(null);
@@ -63,11 +84,22 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
     e.preventDefault();
     if (!email.trim() || !password) return;
 
+    const key = email.trim().toLowerCase();
+    const until = lockedUntil(key);
+    if (until) {
+      const minutes = Math.ceil((until - Date.now()) / 60000);
+      setErrorMsg(t('Locked after 3 wrong passwords. Try again in {0} minutes, or press "Forgot password?" to get a reset email.', minutes));
+      return;
+    }
+
     setIsLoading(true);
     setErrorMsg(null);
 
     try {
       const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+      const fails = readFails();
+      delete fails[key];
+      writeFails(fails);
       const authUser = await resolveAuthUser(cred.user);
       playSound('success');
       onLoginSuccess(authUser);
@@ -80,7 +112,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
       } else if (code === 'auth/network-request-failed') {
         setErrorMsg(t('Network error. Please check your internet connection.'));
       } else {
-        setErrorMsg(t('Wrong email or password.'));
+        const fails = readFails();
+        const count = (fails[key]?.count || 0) + 1;
+        fails[key] = { count: count >= 3 ? 0 : count, until: count >= 3 ? Date.now() + 15 * 60000 : 0 };
+        writeFails(fails);
+        setErrorMsg(
+          count >= 3
+            ? t('Locked after 3 wrong passwords. Try again in {0} minutes, or press "Forgot password?" to get a reset email.', 15)
+            : t('Wrong email or password. {0} tries left.', 3 - count)
+        );
       }
     } finally {
       setIsLoading(false);
@@ -116,7 +156,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
         {fromShopLink && (
           <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-900 space-y-1">
             <div className="font-bold">{t('This is your shop login. Your email is already filled in.')}</div>
-            <div>{t('First time here? Press "Set my password" below. You will get an email to set your own password.')}</div>
+            <div>{t('Sign in with the password the main shop gave you. You will then set your own password.')}</div>
           </div>
         )}
 
@@ -171,7 +211,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
               disabled={isSendingReset}
               className="text-xs font-semibold text-blue-700 hover:underline disabled:opacity-50"
             >
-              {isSendingReset ? t('Sending...') : t('First time, or forgot password? Set my password')}
+              {isSendingReset ? t('Sending...') : t('Forgot password?')}
             </button>
           </div>
 

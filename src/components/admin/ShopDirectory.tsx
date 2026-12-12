@@ -101,9 +101,11 @@ export const ShopDirectory: React.FC = () => {
     try {
       // Create Firebase Auth login when registering (or if password entered during edit)
       let passwordUnchanged = false;
+      let loginCreated = false;
       if (cleanEmail && password.length >= 6) {
         const res = await createShopAuthAccount(cleanEmail, password);
         passwordUnchanged = !res.created;
+        loginCreated = res.created;
       }
 
       const cleanName = shopName.trim();
@@ -127,6 +129,8 @@ export const ShopDirectory: React.FC = () => {
         isCashier: accountRole === 'headoffice_cashier',
         status: editingShop?.status ?? 'active',
         updatedAt: Date.now(),
+        // A new login starts with Head Office's password; the shop must set its own at first sign-in
+        ...(loginCreated ? { mustChangePassword: true } : {}),
       };
 
       if (editingShop) {
@@ -140,7 +144,9 @@ export const ShopDirectory: React.FC = () => {
         });
         playSound('success');
         setIsAddOpen(false);
-        if (!passwordUnchanged) alert(t('Shop login created: {0}', cleanEmail));
+        if (loginCreated && window.confirm(t('Shop login created: {0}. Send the link and starting password on WhatsApp now?', cleanEmail))) {
+          openWhatsApp(phone.trim(), buildLoginMessage(cleanName, cleanEmail, password));
+        }
       }
       if (passwordUnchanged) {
         alert(t('{0} already has a login, so its password was NOT changed. The shop details were saved. To change the password, use Firebase Console > Authentication.', cleanEmail));
@@ -217,32 +223,37 @@ export const ShopDirectory: React.FC = () => {
     }
   };
 
-  const handleWhatsAppLoginLink = (shop: RegisteredShop) => {
-    const link = buildShopLoginLink(shop);
-    const waNumber = formatWhatsAppNumber(shop.phone);
-    const message = [
-      `*Methmi Work Hub - ${shop.shopName}*`,
+  const buildLoginMessage = (name: string, loginEmail: string, startPassword?: string) => {
+    const link = buildShopLoginLink({ email: loginEmail } as RegisteredShop);
+    return [
+      `*Methmi Work Hub - ${name}*`,
       ``,
       `Your login link:`,
       link,
       ``,
-      `Login email: ${shop.email}`,
+      `Login email: ${loginEmail}`,
+      startPassword ? `Starting password: ${startPassword}` : `Password: the one the main shop gave you`,
       ``,
-      `First time:`,
-      `1. Open the link in Chrome.`,
-      `2. Press "Set my password". An email comes to ${shop.email}.`,
-      `3. Open that email, set your password, then sign in.`,
-      `4. In Chrome press the 3 dots > "Add to Home screen" to open it like an app every day.`,
+      `1. Open the link in Chrome and sign in.`,
+      `2. The first time, it asks you to set your own password.`,
+      `3. Forgot it later? Press "Forgot password?" and a reset link comes to ${loginEmail}.`,
+      `4. Chrome 3 dots > "Add to Home screen" to open it like an app.`,
       ``,
-      `ලින්ක් එක ඕපන් කරලා "Set my password" ඔබන්න. ඊමේල් එකට එන ලින්ක් එකෙන් ඔබේම පාස්වර්ඩ් එකක් දාගන්න.`,
+      `ලින්ක් එකෙන් ලොග් වෙන්න. පළමු වතාවේ ඔබේම පාස්වර්ඩ් එකක් හදාගන්න කියලා අහනවා. අමතක වුණොත් "Forgot password?" ඔබන්න.`,
     ].join('\n');
+  };
 
+  const openWhatsApp = (rawPhone: string | undefined, message: string) => {
+    const waNumber = formatWhatsAppNumber(rawPhone);
     const waUrl = waNumber
       ? `https://wa.me/${waNumber}?text=${encodeURIComponent(message)}`
       : `https://wa.me/?text=${encodeURIComponent(message)}`;
-
     playSound('beep');
     window.open(waUrl, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleWhatsAppLoginLink = (shop: RegisteredShop) => {
+    openWhatsApp(shop.phone, buildLoginMessage(shop.shopName, shop.email));
   };
 
   return (

@@ -9,6 +9,7 @@ import {
   FileCheck2,
   LayoutDashboard,
   LogOut,
+  KeyRound,
   UserCircle2
 } from 'lucide-react';
 import { auth, onAuthStateChanged, signOut, resolveAuthUser } from './services/firebase';
@@ -23,6 +24,7 @@ import { ShopDirectory } from './components/admin/ShopDirectory';
 import { StaffManager } from './components/staff/StaffManager';
 import { NicClearTracker } from './components/nic/NicClearTracker';
 import { LanguageSwitcher } from './components/layout/LanguageSwitcher';
+import { ChangePasswordForm } from './components/auth/ChangePasswordForm';
 import { ConnectionNotice } from './components/layout/ConnectionNotice';
 import { stopLiveData } from './services/liveData';
 import { useT } from './i18n';
@@ -37,6 +39,7 @@ export const App: React.FC = () => {
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [activeTab, setActiveTab] = useState<ActiveTab>('pos');
   const [isInitializing, setIsInitializing] = useState(true);
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
@@ -96,6 +99,18 @@ export const App: React.FC = () => {
     return <LoginScreen onLoginSuccess={handleLoginSuccess} />;
   }
 
+  // A new shop login must replace the starting password from Head Office before anything else
+  if (currentUser.mustChangePassword) {
+    return (
+      <ChangePasswordForm
+        user={currentUser}
+        forced
+        onDone={() => setCurrentUser({ ...currentUser, mustChangePassword: false })}
+        onLogout={handleLogout}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen flex flex-col">
       {/* Top Navigation Bar */}
@@ -123,11 +138,23 @@ export const App: React.FC = () => {
                 </div>
               </div>
 
+              {currentUser.uid !== 'dev-user-123' && (
+                <button
+                  type="button"
+                  onClick={() => setIsChangingPassword(true)}
+                  className="p-2 text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition"
+                  title={t('Change password')}
+                  aria-label={t('Change password')}
+                >
+                  <KeyRound className="w-5 h-5" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleLogout}
                 className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition"
-                title="Logout"
+                title={t('Sign out')}
+                aria-label={t('Sign out')}
               >
                 <LogOut className="w-5 h-5" />
               </button>
@@ -174,6 +201,10 @@ export const App: React.FC = () => {
             </button>
           </div>
         </div>
+      )}
+
+      {isChangingPassword && (
+        <ChangePasswordForm user={currentUser} forced={false} onDone={() => setIsChangingPassword(false)} onCancel={() => setIsChangingPassword(false)} />
       )}
 
       {/* Main Content Area */}

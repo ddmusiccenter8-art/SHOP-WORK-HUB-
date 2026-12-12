@@ -18,10 +18,10 @@ import {
 } from 'lucide-react';
 import { db, collection, addDoc, updateDoc, deleteDoc, doc, runTransaction } from '../../services/firebase';
 import { useInventory, useMainSales, useStaffProfiles } from '../../services/liveData';
-import { companyCommissionPercent, useFinanceCompanies, type FinanceCompany } from '../../services/financeCompanies';
+import { companyCommissionPercent, companyPaybackDays, useFinanceCompanies, type FinanceCompany } from '../../services/financeCompanies';
 import type { InventoryItem, MainShopSale } from '../../types';
 import { formatLKR, playSound, normalizeMainShopSale, cleanForFirestore, isSoldStatus, roundCurrency } from '../../utils';
-import { localDateStr, useToday } from '../../utils/dates';
+import { localDateStr, shiftDay, useToday } from '../../utils/dates';
 import { LESI_PAY, isCompanyStock, isLesiPay } from '../../utils/profit';
 import { CameraScannerModal } from '../common/CameraScannerModal';
 import { StatCard } from '../common/StatCard';
@@ -98,7 +98,20 @@ export const CashierPos: React.FC<CashierPosProps> = ({
   const [tenureMonths, setTenureMonths] = useState<number>(12);
   const [monthlyRental, setMonthlyRental] = useState<number>(0);
 
-  const [staffName, setStaffName] = useState(cashierName);
+  const [staffName, setStaffName] = useState(() => {
+    try {
+      return localStorage.getItem('methmi_last_pos_staff') || cashierName;
+    } catch {
+      return cashierName;
+    }
+  });
+  // Every name used before shows in the list, so it only has to be typed once
+  const staffSuggestions = useMemo(() => {
+    const names = new Set<string>([cashierName]);
+    staffList.forEach((p) => names.add(p.name));
+    mainSales.forEach((s) => s.staffName && names.add(s.staffName));
+    return Array.from(names).filter(Boolean).sort();
+  }, [staffList, mainSales, cashierName]);
   // null = use the staff member's normal fee
   const [typedStaffFee, setTypedStaffFee] = useState<number | null>(null);
   const staffFee = typedStaffFee ?? (Number(staffList.find((p) => p.name === staffName)?.defaultFee) || 0);
@@ -115,6 +128,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
   const [newCompanyTenure, setNewCompanyTenure] = useState(true);
   const [newCompanyDocFee, setNewCompanyDocFee] = useState<number>(0);
   const [newCompanyCommission, setNewCompanyCommission] = useState<number>(0);
+  const [newCompanyPayback, setNewCompanyPayback] = useState<number>(0);
   const [editingCompany, setEditingCompany] = useState<FinanceCompany | null>(null);
   const [isSavingCompany, setIsSavingCompany] = useState(false);
 
@@ -310,6 +324,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
         useTenure: newCompanyTenure,
         defaultDocFee: Number(newCompanyDocFee) || 0,
         commissionPercent: Number(newCompanyCommission) || 0,
+        paybackDays: Number(newCompanyPayback) || 0,
       };
       if (editingCompany?.docId) {
         await updateDoc(doc(db, 'pos_finance_companies', editingCompany.docId), settings);
@@ -341,6 +356,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
     setNewCompanyTenure(company?.useTenure ?? true);
     setNewCompanyDocFee(company?.defaultDocFee ?? 0);
     setNewCompanyCommission(company?.commissionPercent ?? 0);
+    setNewCompanyPayback(company?.paybackDays ?? 0);
   };
 
   const handleDeleteCustomCompany = async (company: FinanceCompany) => {
@@ -417,6 +433,10 @@ export const CashierPos: React.FC<CashierPosProps> = ({
     try {
       const now = new Date();
       const dateStr = localDateStr(now);
+      // Our own phones on a finance plan: the company pays us the rest (price - down payment) after N days
+      const paybackDays = companyPaybackDays(allSaleModes, saleType);
+      const ownStockValue = billItems.reduce((sum, b) => sum + (b.companySupplied ? 0 : Number(b.mrp) || 0), 0);
+      const companyDue = paybackDays > 0 ? roundCurrency(Math.max(0, ownStockValue - (downPayment || 0))) : 0;
       const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       const nowMs = Date.now();
       const cleanSp = spNumber.trim();
@@ -471,10 +491,13 @@ export const CashierPos: React.FC<CashierPosProps> = ({
         amountReceived: effectiveAmountReceived,
         changeAmount: changeDue,
         changeGiven: changeDue,
-        cashierName: staffName,
-        staffName: staffName,
+        cashierName: staffName.trim() || cashierName,
+        staffName: staffName.trim() || cashierName,
         staffFee: staffFee || 0,
         staffFeeSet: true,
+        ...(companyDue > 0
+          ? { companyDue, companyDueDate: shiftDay(dateStr, paybackDays), companyDueReceived: false }
+          : {}),
         branch: branchName,
         time: timeStr,
         timestamp: nowMs,
@@ -508,6 +531,11 @@ export const CashierPos: React.FC<CashierPosProps> = ({
         );
       });
       const fullSaleRecord: MainShopSale = normalizeMainShopSale(saleRef.id, newSalePayload);
+      try {
+        localStorage.setItem('methmi_last_pos_staff', staffName.trim());
+      } catch {
+        // Not saved on this device; the list still has the name
+      }
 
       playSound('success');
       setSuccessBanner(t('Sale saved. Bill {0}', invoiceNo));
@@ -941,18 +969,19 @@ export const CashierPos: React.FC<CashierPosProps> = ({
 
                 <div>
                   <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Staff member')}</label>
-                  <select
+                  <input
+                    type="text"
+                    list="pos-staff-names"
                     value={staffName}
                     onChange={(e) => handleStaffChange(e.target.value)}
+                    onFocus={(e) => e.target.select()}
                     className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
-                  >
-                    <option value={cashierName}>{cashierName}</option>
-                    {staffList.filter((s) => s.name !== cashierName).map((s) => (
-                      <option key={s.id} value={s.name}>
-                        {s.name} ({s.initials})
-                      </option>
+                  />
+                  <datalist id="pos-staff-names">
+                    {staffSuggestions.map((name) => (
+                      <option key={name} value={name} />
                     ))}
-                  </select>
+                  </datalist>
                 </div>
 
                 <div>
@@ -1226,6 +1255,19 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-semibold"
                 />
                 <p className="text-[11px] text-slate-500 mt-1">{t('Used for phones the company supplies. Bills already saved keep their old rate.')}</p>
+              </div>
+
+              <div>
+                <label className="text-slate-700 font-semibold block mb-1">{t('Days until they pay us for our own phones')}</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={newCompanyPayback || ''}
+                  onChange={(e) => setNewCompanyPayback(parseInt(e.target.value) || 0)}
+                  placeholder="0"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-semibold"
+                />
+                <p className="text-[11px] text-slate-500 mt-1">{t('0 = not tracked. Dialog Lesi Pay is 14 days.')}</p>
               </div>
 
               <div className="grid grid-cols-2 gap-3 items-center">

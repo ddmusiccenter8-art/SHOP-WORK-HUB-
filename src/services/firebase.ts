@@ -24,6 +24,9 @@ import {
   signOut,
   onAuthStateChanged,
   sendPasswordResetEmail,
+  updatePassword,
+  reauthenticateWithCredential,
+  EmailAuthProvider,
   type User
 } from 'firebase/auth';
 import type { AuthUser } from '../types';
@@ -63,6 +66,7 @@ export async function resolveAuthUser(firebaseUser: User): Promise<AuthUser> {
   let isCashier = userEmail.includes('cashier') || userEmail.includes('pos');
   let shopName: string | undefined;
   let shopId: string | undefined;
+  let mustChangePassword = false;
 
   if (!isAdmin && userEmail) {
     try {
@@ -84,6 +88,7 @@ export async function resolveAuthUser(firebaseUser: User): Promise<AuthUser> {
         // A role saved by Head Office beats guessing from the email address
         const raw = shopDoc.data() as Record<string, unknown>;
         if (raw.role || raw.isCashier !== undefined) isCashier = Boolean(normalized.isCashier);
+        mustChangePassword = raw.mustChangePassword === true;
       }
     } catch (err) {
       console.warn("Shop profile lookup warning:", err);
@@ -98,7 +103,27 @@ export async function resolveAuthUser(firebaseUser: User): Promise<AuthUser> {
     role,
     shopName,
     shopId,
+    mustChangePassword,
   };
+}
+
+/**
+ * Changes the signed-in user's password. Firebase asks for the current password again first.
+ * Clears the shop's "must change password" flag when that applies.
+ */
+export async function changeOwnPassword(currentPassword: string, newPassword: string, shopId?: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.email) throw Object.assign(new Error('Not signed in'), { code: 'auth/no-current-user' });
+  await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, currentPassword));
+  await updatePassword(user, newPassword);
+  if (shopId) {
+    try {
+      await updateDoc(doc(db, 'registered_shops', shopId), { mustChangePassword: false, passwordChangedAt: new Date().toISOString() });
+    } catch (err) {
+      // The password itself is changed; the flag is only a reminder
+      console.warn('Could not clear the password reminder:', err);
+    }
+  }
 }
 
 /**

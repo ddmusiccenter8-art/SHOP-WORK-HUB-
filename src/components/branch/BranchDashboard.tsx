@@ -82,7 +82,13 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
   const [spNumber, setSpNumber] = useState('');
   const [typedDate, setTypedDate] = useState<string>('');
   const originalDate = typedDate || today;
-  const [enteredBy, setEnteredBy] = useState('');
+  const [enteredBy, setEnteredBy] = useState(() => {
+    try {
+      return localStorage.getItem('methmi_last_branch_staff') || '';
+    } catch {
+      return '';
+    }
+  });
   const [chosenSource, setChosenSource] = useState<StockSource | null>(null);
   const [costPrice, setCostPrice] = useState<number>(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -331,6 +337,7 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
             ? companyCommissionPercent(companies, loanType) || (isLesiPay(loanType) ? DEFAULT_LESI_PAY_PERCENT : 0)
             : undefined,
         enteredBy: enteredBy.trim(),
+        ...(isLesiPay(loanType) && stockSource === 'HO' ? { companyDueReceived: false } : {}),
         // Only our own branch staff are on our fee list; a partner pays their own staff
         staffName: isOwnBranch ? enteredBy.trim() || undefined : undefined,
         inventoryDocId: matchedStock?.id || null,
@@ -365,6 +372,11 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
         }
       });
 
+      try {
+        localStorage.setItem('methmi_last_branch_staff', enteredBy.trim());
+      } catch {
+        // Not saved on this device; the list still has the name
+      }
       playSound('success');
       alert(t('Sale sent to the main shop.'));
 

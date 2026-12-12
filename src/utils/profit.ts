@@ -3,6 +3,8 @@ import { calculateBranchLoanFinancials, getStockSource, isCashSaleSubmission, ro
 
 export const LESI_PAY = 'Dialog Lesi Pay';
 export const DEFAULT_LESI_PAY_PERCENT = 7;
+/** Dialog pays the loan amount for our own phones sold on Lesi Pay after this many days */
+export const DEFAULT_LESI_PAYBACK_DAYS = 14;
 
 export const isLesiPay = (name?: string) => String(name || '').trim().toLowerCase() === LESI_PAY.toLowerCase();
 

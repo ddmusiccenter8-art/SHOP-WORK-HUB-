@@ -28,6 +28,7 @@ import { StatCard } from '../common/StatCard';
 import { DangerDeleteModal } from '../common/DangerDeleteModal';
 import { EditSaleModal } from './EditSaleModal';
 import { ProfitChart, type ProfitBar } from './ProfitChart';
+import { CompanyPayments, listCompanyPayments } from './CompanyPayments';
 
 const PAGE_SIZE = 40;
 const RANGES: Array<{ key: DateRangeKey; label: string }> = [
@@ -152,7 +153,10 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onNavigate }) =>
     mainRows.filter((r) => !r.sale.staffPaid).reduce((acc, r) => acc + r.result.staffFee, 0) +
     branchRows.filter((r) => !r.sale.staffPaid).reduce((acc, r) => acc + r.result.staffFee, 0);
 
+  const companyPayments = useMemo(() => listCompanyPayments(mainSales, branchSales, companies), [mainSales, branchSales, companies]);
+
   const todo = [
+    { count: companyPayments.filter((p) => p.dueDate < today).length, label: t('finance company payments overdue (see below)'), tab: 'profit' as const },
     { count: branchSales.filter((s) => s.status === 'pending').length, label: t('branch sales waiting for you to settle'), tab: 'submissions' as const },
     { count: branchSales.filter((s) => s.workflowStage === 'payment_sent').length, label: t('payments sent, waiting for the shop to confirm'), tab: 'submissions' as const },
     { count: branchSales.filter((s) => s.status === 'correction_requested').length, label: t('files sent back for correction'), tab: 'submissions' as const },
@@ -296,6 +300,8 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onNavigate }) =>
           ))}
         </div>
       </section>
+
+      <CompanyPayments payments={companyPayments} today={today} />
 
       {/* Shops */}
       <section className="glass-panel p-5 rounded-3xl space-y-3">

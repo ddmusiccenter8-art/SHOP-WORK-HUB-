@@ -60,6 +60,7 @@ export interface SaleSubmission {
   companyCommissionPercent?: number;
   /** Person at the branch / partner shop who entered the sale */
   enteredBy?: string;
+  companyDueReceived?: boolean;
   staffName?: string;
   staffFee?: number;
   staffFeeSet?: boolean;
@@ -157,6 +158,10 @@ export interface MainShopSale {
   companySupplied?: boolean;
   isNonInventory?: boolean;
   leaseFee?: number;
+  /** Loan amount the finance company still has to pay us for our own phones (Lesi Pay) */
+  companyDue?: number;
+  companyDueDate?: string;
+  companyDueReceived?: boolean;
   staffName?: string;
   staffFee?: number;
   staffFeeSet?: boolean;
@@ -215,6 +220,8 @@ export interface AuthUser {
   role: UserRole;
   shopName?: string;
   shopId?: string;
+  /** Head Office gave a starting password; the user must set their own before using the app */
+  mustChangePassword?: boolean;
 }
 
 export interface SettlementPosition {

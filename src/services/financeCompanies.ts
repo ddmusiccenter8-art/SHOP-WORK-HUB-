@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { DEFAULT_LESI_PAY_PERCENT, LESI_PAY } from '../utils/profit';
+import { DEFAULT_LESI_PAYBACK_DAYS, DEFAULT_LESI_PAY_PERCENT, LESI_PAY } from '../utils/profit';
 import { useCollection } from './liveData';
 
 export interface FinanceCompany {
@@ -9,23 +9,26 @@ export interface FinanceCompany {
   defaultDocFee: number;
   /** % of MRP the company pays us for selling a phone it supplied. 0 = no such income. */
   commissionPercent: number;
+  /** Days until the company pays us the loan amount for a phone from our own stock. 0 = not tracked. */
+  paybackDays: number;
   isCustom: boolean;
   /** Firestore doc holding this company's settings, when one exists. */
   docId?: string;
 }
 
-const builtin = (id: string, name: string, useTenure: boolean, defaultDocFee = 0, commissionPercent = 0): FinanceCompany => ({
+const builtin = (id: string, name: string, useTenure: boolean, defaultDocFee = 0, commissionPercent = 0, paybackDays = 0): FinanceCompany => ({
   id,
   name,
   useTenure,
   defaultDocFee,
   commissionPercent,
+  paybackDays,
   isCustom: false,
 });
 
 const BUILTIN_COMPANIES: FinanceCompany[] = [
   builtin('cash', 'Cash Sale', false),
-  builtin('lesi_pay', LESI_PAY, true, 0, DEFAULT_LESI_PAY_PERCENT),
+  builtin('lesi_pay', LESI_PAY, true, 0, DEFAULT_LESI_PAY_PERCENT, DEFAULT_LESI_PAYBACK_DAYS),
   builtin('dialog_fin', 'Dialog Finance', true),
   builtin('fintrex', 'Fintrex Loan', true, 2600),
   builtin('ez_cash', 'Dialog eZ Cash', false),
@@ -57,6 +60,7 @@ export function useFinanceCompanies(): FinanceCompany[] {
         defaultDocFee: raw.defaultDocFee !== undefined ? Number(raw.defaultDocFee) || 0 : base?.defaultDocFee ?? 0,
         commissionPercent:
           raw.commissionPercent !== undefined ? Number(raw.commissionPercent) || 0 : base?.commissionPercent ?? 0,
+        paybackDays: raw.paybackDays !== undefined ? Number(raw.paybackDays) || 0 : base?.paybackDays ?? 0,
         isCustom: base ? base.isCustom : true,
       });
     });
@@ -67,4 +71,9 @@ export function useFinanceCompanies(): FinanceCompany[] {
 export function companyCommissionPercent(companies: FinanceCompany[], name?: string): number {
   const key = String(name || '').trim().toLowerCase();
   return companies.find((c) => c.name.toLowerCase() === key)?.commissionPercent ?? 0;
+}
+
+export function companyPaybackDays(companies: FinanceCompany[], name?: string): number {
+  const key = String(name || '').trim().toLowerCase();
+  return companies.find((c) => c.name.toLowerCase() === key)?.paybackDays ?? 0;
 }
