@@ -855,7 +855,7 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
             ) : (
               <>
                 <div>
-                  <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Down payment')}</label>
+                  <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Down payment (phone only, no document fee)')}</label>
                   <input
                     type="number"
                     value={downPayment || ''}

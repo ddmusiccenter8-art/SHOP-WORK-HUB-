@@ -57,6 +57,7 @@ export const BranchInvoice: React.FC<{ sale: SaleSubmission; shop?: RegisteredSh
   const months = isCash ? 0 : Number(sale.tenureMonths) || 0;
   const rental = isCash ? 0 : Number(sale.monthlyRental) || 0;
   const notes = [
+    financed > 0 ? `Installment amount: ${money(financed)} (phone ${money(price)} - down payment ${money(downPayment)})` : '',
     rental > 0 ? `Monthly Rental: ${money(rental)}${months ? ` x ${months} months` : ''}` : '',
     docFee > 0 ? `Document: ${money(docFee)}` : '',
     sale.spNumber ? `SP No: ${sale.spNumber}` : '',

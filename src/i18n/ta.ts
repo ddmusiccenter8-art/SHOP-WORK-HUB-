@@ -624,4 +624,5 @@ export const ta: Record<string, string> = {
   "Choose months": "மாதங்களைத் தேர்ந்தெடுக்கவும்",
   "Monthly installment (from the finance system)": "மாதத் தவணை (நிதி அமைப்பிலிருந்து)",
   "{0} months installment: {1} a month": "{0} மாதத் தவணை: மாதம் {1}",
+  "Down payment (phone only, no document fee)": "முன்பணம் (போனுக்கு மட்டும், ஆவணக் கட்டணம் இல்லாமல்)",
 };

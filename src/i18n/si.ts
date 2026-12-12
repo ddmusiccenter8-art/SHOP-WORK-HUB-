@@ -624,4 +624,5 @@ export const si: Record<string, string> = {
   "Choose months": "මාස ගාණ තෝරන්න",
   "Monthly installment (from the finance system)": "මාසික වාරිකය (finance system එකෙන්)",
   "{0} months installment: {1} a month": "මාස {0} වාරික: මසකට {1}",
+  "Down payment (phone only, no document fee)": "Down payment (ෆෝන් එකට විතරයි, document fee නැතුව)",
 };
