@@ -9,6 +9,46 @@ const H = 1123;
 const SCALE = 2;
 const FONT = '"Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans Sinhala", "Iskoola Pota", "Noto Sans Tamil", sans-serif';
 
+export type ReceiptCopy = 'customer' | 'service';
+export type ReceiptSize = 'a4' | 'pos';
+export interface ReceiptOptions {
+  copy: ReceiptCopy;
+  size: ReceiptSize;
+}
+
+const lockName = (c: Pick<WarrantyClaim, 'lockType'>) => (c.lockType === 'pin' ? 'PIN' : c.lockType === 'password' ? 'Password' : 'Pattern');
+
+/** The screen pattern drawn as 3 x 3 dots with numbered lines (for the service center copy). */
+function drawPattern(ctx: CanvasRenderingContext2D, code: string, x: number, y: number, size: number) {
+  const seq = code.split('-').map(Number).filter((n) => n >= 1 && n <= 9);
+  const gap = size / 3;
+  const pos = (n: number) => ({ x: x + ((n - 1) % 3) * gap + gap / 2, y: y + Math.floor((n - 1) / 3) * gap + gap / 2 });
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  seq.forEach((n, i) => {
+    const p = pos(n);
+    if (i === 0) ctx.moveTo(p.x, p.y);
+    else ctx.lineTo(p.x, p.y);
+  });
+  ctx.stroke();
+  for (let n = 1; n <= 9; n++) {
+    const p = pos(n);
+    const order = seq.indexOf(n);
+    ctx.fillStyle = order === 0 ? '#16a34a' : order > 0 ? '#0f172a' : '#cbd5e1';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, order >= 0 ? gap * 0.18 : gap * 0.1, 0, Math.PI * 2);
+    ctx.fill();
+    if (order >= 0) {
+      ctx.fillStyle = '#fff';
+      ctx.font = `700 ${Math.round(gap * 0.2)}px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.fillText(String(order + 1), p.x, p.y + gap * 0.07);
+    }
+  }
+}
+
 export const lockText = (c: Pick<WarrantyClaim, 'lockType'>) =>
   c.lockType === 'none' ? 'No screen lock' : `${c.lockType === 'pin' ? 'PIN' : c.lockType === 'password' ? 'Password' : 'Pattern'} given (kept in the system)`;
 
@@ -28,7 +68,7 @@ const loadImage = (src: string) =>
     img.src = src;
   });
 
-function draw(ctx: CanvasRenderingContext2D, c: WarrantyClaim, link: string, logo: HTMLImageElement | null) {
+function draw(ctx: CanvasRenderingContext2D, c: WarrantyClaim, link: string, logo: HTMLImageElement | null, copy: ReceiptCopy) {
   const L = 48;
   const R = W - 48;
   const font = (size: number, weight = 400, style = '') => {
@@ -108,7 +148,7 @@ function draw(ctx: CanvasRenderingContext2D, c: WarrantyClaim, link: string, log
   // Title
   y += 34;
   font(22, 700);
-  text('WARRANTY CLAIM RECEIPT', L, y);
+  text(copy === 'service' ? 'WARRANTY CLAIM - SERVICE COPY' : 'WARRANTY CLAIM RECEIPT', L, y);
   font(12, 700);
   text(`Claim No: ${c.claimNo}`, R, y - 12, 'right', '#dc2626');
   font(12);
@@ -179,7 +219,7 @@ function draw(ctx: CanvasRenderingContext2D, c: WarrantyClaim, link: string, log
   const devRows: Array<[string, string]> = [
     ['Model', [c.model, c.storage].filter(Boolean).join(' - ')],
     ['IMEI', c.imei],
-    ['Screen lock', lockText(c)],
+    ['Screen lock', copy === 'service' && c.lockType !== 'none' ? `${lockName(c)} - see the confidential box below` : lockText(c)],
     ['Received with', c.receivedWith],
   ];
   y += 8;
@@ -204,6 +244,27 @@ function draw(ctx: CanvasRenderingContext2D, c: WarrantyClaim, link: string, log
   ctx.stroke();
   issueRows.forEach((r, i) => text(r, L + 10, y + 28 + i * 17));
   y += ih + 30;
+
+  // Service center copy: the screen lock, in a box marked confidential
+  if (copy === 'service' && c.lockType !== 'none') {
+    const boxH = c.lockType === 'pattern' ? 150 : 64;
+    ctx.strokeStyle = '#dc2626';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    ctx.strokeRect(L, y - 8, R - L, boxH);
+    ctx.setLineDash([]);
+    font(12, 800);
+    text(`CONFIDENTIAL - SCREEN ${lockName(c).toUpperCase()} (for the service center only, do not share)`, L + 12, y + 12, 'left', '#dc2626');
+    if (c.lockType === 'pattern') {
+      drawPattern(ctx, c.lockCode, L + 14, y + 20, 116);
+      font(12);
+      text(`Order: ${c.lockCode}  (dots 1-9, left to right, top to bottom; green = start)`, L + 150, y + 80, 'left', '#334155');
+    } else {
+      font(20, 800);
+      text(c.lockCode, L + 12, y + 44, 'left', '#0f172a');
+    }
+    y += boxH + 22;
+  }
 
   // Terms
   font(12, 700);
@@ -237,17 +298,194 @@ function draw(ctx: CanvasRenderingContext2D, c: WarrantyClaim, link: string, log
   text(`${c.shopName} • Main branch: ${MAIN_BRANCH.name} • ${MAIN_BRANCH.web}`, W / 2, H - 40, 'center', '#94a3b8');
 }
 
-export async function makeWarrantyPdf(c: WarrantyClaim, link: string, logoUrl: string): Promise<{ blob: Blob; image: string }> {
+/** 80 mm POS slip: 576 dots wide (72 mm printable at 203 dpi). Returns the height used. */
+const POS_W = 576;
+function drawPos(ctx: CanvasRenderingContext2D, c: WarrantyClaim, link: string, logo: HTMLImageElement | null, copy: ReceiptCopy): number {
+  const L = 12;
+  const R = POS_W - 12;
+  const mid = POS_W / 2;
+  let y = 10;
+  const font = (size: number, weight = 400) => {
+    ctx.font = `${weight} ${size}px ${FONT}`;
+  };
+  const text = (s: string, x: number, yy: number, align: CanvasTextAlign = 'left') => {
+    ctx.fillStyle = '#000';
+    ctx.textAlign = align;
+    ctx.fillText(s, x, yy);
+  };
+  const wrap = (s: string, max: number) => {
+    const rows: string[] = [];
+    let cur = '';
+    s.split(' ').forEach((w) => {
+      const next = cur ? `${cur} ${w}` : w;
+      if (ctx.measureText(next).width > max && cur) {
+        rows.push(cur);
+        cur = w;
+      } else cur = next;
+    });
+    if (cur) rows.push(cur);
+    return rows;
+  };
+  const rule = (dash = true) => {
+    y += 10;
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 2;
+    ctx.setLineDash(dash ? [6, 4] : []);
+    ctx.beginPath();
+    ctx.moveTo(L, y);
+    ctx.lineTo(R, y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    y += 8;
+  };
+  const row = (k: string, v: string) => {
+    font(22);
+    const lines = wrap(v || '-', R - L - 170);
+    text(k, L, y + 22);
+    font(22, 700);
+    lines.forEach((ln, i) => text(ln, L + 170, y + 22 + i * 26));
+    y += 26 * Math.max(1, lines.length) + 2;
+  };
+  const para = (s: string, size = 20, weight = 400) => {
+    font(size, weight);
+    wrap(s, R - L).forEach((ln) => {
+      text(ln, L, y + size);
+      y += size + 6;
+    });
+  };
+
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, POS_W, 4000);
+  if (logo) {
+    const h = 110;
+    const w = Math.min(260, (logo.width / logo.height) * h);
+    ctx.drawImage(logo, mid - w / 2, y, w, h);
+    y += h + 6;
+  }
+  font(30, 800);
+  text(c.shopName.toUpperCase(), mid, y + 30, 'center');
+  y += 38;
+  font(20);
+  if (c.shopAddress) {
+    text(c.shopAddress, mid, y + 20, 'center');
+    y += 26;
+  }
+  if (c.shopPhone) {
+    text(`Tel: ${c.shopPhone}`, mid, y + 20, 'center');
+    y += 26;
+  }
+  font(19, 700);
+  text(`${MAIN_BRANCH.name} - Main Branch`, mid, y + 20, 'center');
+  y += 26;
+  rule(false);
+  font(28, 800);
+  text(copy === 'service' ? 'SERVICE COPY' : 'WARRANTY CLAIM', mid, y + 28, 'center');
+  y += 36;
+  font(24, 700);
+  text(c.claimNo, mid, y + 24, 'center');
+  y += 32;
+  const received = new Date(c.createdAt);
+  font(20);
+  text(`${received.toLocaleDateString('en-CA')} ${received.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}`, mid, y + 20, 'center');
+  y += 28;
+  rule();
+  row('Customer', c.customerName);
+  row('Phone', c.whatsapp && c.whatsapp !== c.customerPhone ? `${c.customerPhone} / WA ${c.whatsapp}` : c.customerPhone);
+  if (c.customerNic) row('NIC', c.customerNic);
+  rule();
+  row('Model', [c.model, c.storage].filter(Boolean).join(' - '));
+  row('IMEI', c.imei);
+  if (c.invoiceNo) row('Invoice', c.invoiceNo);
+  if (c.spNumber) row('SP No', c.spNumber);
+  row('Sold', [c.soldAt, c.scheme, c.saleDate].filter(Boolean).join(' • '));
+  row('Warranty', c.warrantyMonths > 0 ? `${c.warrantyMonths}m until ${c.warrantyUntil}` : 'No warranty');
+  font(24, 800);
+  text(c.inWarranty ? '*** IN WARRANTY ***' : '*** OUT OF WARRANTY ***', mid, y + 26, 'center');
+  y += 34;
+  if (c.receivedWith) row('With', c.receivedWith);
+  rule();
+  para('Problem:', 22, 700);
+  para(c.issue || '-', 22);
+
+  if (copy === 'service' && c.lockType !== 'none') {
+    rule(false);
+    para(`CONFIDENTIAL - SCREEN ${lockName(c).toUpperCase()}`, 22, 800);
+    if (c.lockType === 'pattern') {
+      drawPattern(ctx, c.lockCode, mid - 90, y + 4, 180);
+      y += 190;
+      para(`Order: ${c.lockCode}`, 20, 700);
+    } else {
+      font(34, 800);
+      text(c.lockCode, mid, y + 36, 'center');
+      y += 46;
+    }
+    para('For the service center only. Do not share.', 18);
+  } else {
+    row('Screen lock', c.lockType === 'none' ? 'No lock' : `${lockName(c)} given`);
+  }
+  rule();
+  font(22, 700);
+  text(`Expected by: ${c.expectedBy}`, L, y + 22);
+  y += 30;
+  WARRANTY_TERMS.forEach((s, i) => para(`${i + 1}. ${s}`, 18));
+  if (copy === 'customer') {
+    rule();
+    para('Track your repair:', 20, 700);
+    para(link, 18);
+  }
+  y += 50;
+  ctx.strokeStyle = '#000';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(L, y);
+  ctx.lineTo(mid - 20, y);
+  ctx.moveTo(mid + 20, y);
+  ctx.lineTo(R, y);
+  ctx.stroke();
+  font(18);
+  text('Customer', (L + mid - 20) / 2, y + 22, 'center');
+  text('Received by', (mid + 20 + R) / 2, y + 22, 'center');
+  y += 40;
+  font(18);
+  text(`Thank you - ${c.shopName}`, mid, y + 18, 'center');
+  return y + 40;
+}
+
+export async function makeWarrantyPdf(
+  c: WarrantyClaim,
+  link: string,
+  logoUrl: string,
+  opts: ReceiptOptions = { copy: 'customer', size: 'a4' }
+): Promise<{ blob: Blob; image: string }> {
+  const logo = await loadImage(logoUrl);
   const canvas = document.createElement('canvas');
-  canvas.width = W * SCALE;
-  canvas.height = H * SCALE;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Canvas is not available');
-  ctx.scale(SCALE, SCALE);
-  draw(ctx, c, link, await loadImage(logoUrl));
-  const image = canvas.toDataURL('image/jpeg', 0.9);
+  if (opts.size === 'pos') {
+    // Draw once on a tall sheet to measure, then copy the used part
+    const tall = document.createElement('canvas');
+    tall.width = POS_W;
+    tall.height = 4000;
+    const tctx = tall.getContext('2d');
+    if (!tctx) throw new Error('Canvas is not available');
+    const used = Math.ceil(drawPos(tctx, c, link, logo, opts.copy));
+    canvas.width = POS_W;
+    canvas.height = used;
+    canvas.getContext('2d')?.drawImage(tall, 0, 0);
+  } else {
+    canvas.width = W * SCALE;
+    canvas.height = H * SCALE;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas is not available');
+    ctx.scale(SCALE, SCALE);
+    draw(ctx, c, link, logo, opts.copy);
+  }
+  const image = canvas.toDataURL('image/jpeg', 0.92);
   const bin = atob(image.split(',')[1]);
   const jpeg = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) jpeg[i] = bin.charCodeAt(i);
-  return { blob: jpegToPdf(jpeg, canvas.width, canvas.height), image };
+  // POS: 80 mm wide page (226.77 pt), as tall as the slip
+  const blob =
+    opts.size === 'pos'
+      ? jpegToPdf(jpeg, canvas.width, canvas.height, 226.77, (226.77 * canvas.height) / canvas.width)
+      : jpegToPdf(jpeg, canvas.width, canvas.height);
+  return { blob, image };
 }

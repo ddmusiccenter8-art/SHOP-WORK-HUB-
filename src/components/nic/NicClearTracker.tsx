@@ -10,7 +10,7 @@ import {
 import { db, collection, addDoc, updateDoc, deleteDoc, doc } from '../../services/firebase';
 import type { AuthUser, MainShopSale, NicClearItem } from '../../types';
 import { useBranchSales, useCollection, useInventory, useMainSales, useShops } from '../../services/liveData';
-import { findSaleByImei } from '../warranty/warrantyModel';
+import { findSaleByImei, normalizeMessages, openWhatsAppTo } from '../warranty/warrantyModel';
 import { formatDateTime, playSound } from '../../utils';
 import { CameraScannerModal } from '../common/CameraScannerModal';
 
@@ -65,7 +65,7 @@ const NicClearWorkspace: React.FC<{ currentUser?: AuthUser; mainSales: MainShopS
   );
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'cleared'>('pending');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'cleared' | 'questions'>('pending');
 
   // Modals
   const [isAddOpen, setIsAddOpen] = useState(false);
@@ -86,7 +86,12 @@ const NicClearWorkspace: React.FC<{ currentUser?: AuthUser; mainSales: MainShopS
 
   // nic_clear records plus the files held on branch sales and main shop bills
   const nicList = useMemo<NicClearItem[]>(() => {
-    const held: NicClearItem[] = nicDocs.map((d) => ({ ...(d.raw as unknown as NicClearItem), id: d.id, sourceCollection: 'nic_clear' }));
+    const held: NicClearItem[] = nicDocs.map((d) => ({
+      ...(d.raw as unknown as NicClearItem),
+      id: d.id,
+      sourceCollection: 'nic_clear',
+      messages: normalizeMessages(d.raw.messages),
+    }));
     const shopOf = new Map(allSales.map((s) => [s.id, s.shopName]));
     sales.forEach((s) => {
       if (s.rawStatus !== 'NIC Clear Pending' && s.nicClearStatus !== 'Pending' && s.nicClearStatus !== 'Cleared') return;
@@ -104,6 +109,8 @@ const NicClearWorkspace: React.FC<{ currentUser?: AuthUser; mainSales: MainShopS
         status: s.nicClearStatus === 'Cleared' ? 'cleared' : 'pending',
         createdAt: s.systemDate,
         shopName: shopOf.get(s.id) || s.shopName,
+        shopKey: s.shopId,
+        messages: normalizeMessages(s.nicMessages),
       });
     });
     mainSales.forEach((m) => {
@@ -122,6 +129,8 @@ const NicClearWorkspace: React.FC<{ currentUser?: AuthUser; mainSales: MainShopS
         status: m.nicClearStatus === 'Cleared' ? 'cleared' : 'pending',
         createdAt: m.date,
         shopName: 'Main shop',
+        shopKey: 'main',
+        messages: normalizeMessages(m.nicMessages),
       });
     });
     return held;
@@ -236,8 +245,40 @@ const NicClearWorkspace: React.FC<{ currentUser?: AuthUser; mainSales: MainShopS
     }
   };
 
+  // Head Office questions to the shop about a held file, and the shop's answers
+  const me = currentUser?.displayName || currentUser?.email || '';
+  const [askText, setAskText] = useState<Record<string, string>>({});
+  const [replyText, setReplyText] = useState<Record<string, string>>({});
+  const msgField = (item: NicClearItem) => (item.sourceCollection === 'nic_clear' ? 'messages' : 'nicMessages');
+  const defaultAsk = t('Have you followed up on this file? Has the finance company cleared it?');
+  const askShop = async (item: NicClearItem) => {
+    const text = (askText[item.id] || '').trim() || defaultAsk;
+    try {
+      await updateDoc(doc(db, item.sourceCollection, item.id), { [msgField(item)]: [...(item.messages || []), { at: Date.now(), by: me, text }] });
+      setAskText((a) => ({ ...a, [item.id]: '' }));
+      playSound('success');
+    } catch (err) {
+      alert(t('Could not save: {0}', String(err)));
+    }
+  };
+  const answer = async (item: NicClearItem, index: number) => {
+    const reply = (replyText[`${item.id}_${index}`] || '').trim();
+    if (!reply) return;
+    const list = (item.messages || []).map((m, i) => (i === index ? { ...m, reply, repliedAt: Date.now(), repliedBy: me } : m));
+    try {
+      await updateDoc(doc(db, item.sourceCollection, item.id), { [msgField(item)]: list });
+      setReplyText((r) => ({ ...r, [`${item.id}_${index}`]: '' }));
+      playSound('success');
+    } catch (err) {
+      alert(t('Could not save: {0}', String(err)));
+    }
+  };
+  const shopPhoneFor = (item: NicClearItem) => shops.find((s) => s.id === item.shopKey || s.shopName === item.shopName)?.phone || '';
+  const waiting = nicList.filter((i) => (i.messages || []).some((m) => !m.reply));
+
   const filteredItems = useMemo(() => {
     return nicList.filter(item => {
+      if (statusFilter === 'questions') return (item.messages || []).some((m) => !m.reply);
       if (statusFilter !== 'all' && item.status !== statusFilter) return false;
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -277,6 +318,16 @@ const NicClearWorkspace: React.FC<{ currentUser?: AuthUser; mainSales: MainShopS
         </button>
       </div>
 
+      {role !== 'admin' && waiting.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setStatusFilter('questions')}
+          className="w-full text-left p-4 rounded-2xl bg-red-50 border border-red-300 text-red-900 text-sm font-bold"
+        >
+          {t('Head Office has asked about {0} held file(s). Tap to see and answer.', waiting.length)}
+        </button>
+      )}
+
       {/* Toolbar */}
       <div className="glass-panel p-4 rounded-3xl flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 flex-1 min-w-[280px]">
@@ -302,7 +353,7 @@ const NicClearWorkspace: React.FC<{ currentUser?: AuthUser; mainSales: MainShopS
         </div>
 
         <div className="flex gap-1.5">
-          {(['pending', 'cleared', 'all'] as const).map(st => (
+          {([...(['pending', 'cleared', 'all'] as const), ...(waiting.length ? (['questions'] as const) : [])]).map(st => (
             <button
               key={st}
               type="button"
@@ -313,7 +364,7 @@ const NicClearWorkspace: React.FC<{ currentUser?: AuthUser; mainSales: MainShopS
                   : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
               }`}
             >
-              {st === 'pending' ? t('On hold') : st === 'cleared' ? t('Cleared') : t('All')}
+              {st === 'pending' ? t('On hold') : st === 'cleared' ? t('Cleared') : st === 'questions' ? t('Head Office questions ({0})', waiting.length) : t('All')}
             </button>
           ))}
         </div>
@@ -349,6 +400,63 @@ const NicClearWorkspace: React.FC<{ currentUser?: AuthUser; mainSales: MainShopS
                 <div className="font-mono text-slate-500 text-[11px]">{t('NIC: {0} {1}', item.customerNic, item.phone ? t('• Tel: {0}', item.phone) : '')}
                 </div>
                 {item.newCustomerNic && <div className="font-mono text-emerald-700 text-[11px] font-bold">{t('New NIC: {0}', item.newCustomerNic)}</div>}
+                {((item.messages || []).length > 0 || role === 'admin') && (
+                  <div className="mt-1.5 p-2 rounded-lg bg-amber-50/70 border border-amber-200 space-y-1.5 text-[11px]">
+                    {(item.messages || []).map((m, i) => (
+                      <div key={m.at} className="space-y-1">
+                        <div>
+                          <span className="font-bold text-amber-900">{t('Head Office')}:</span> {m.text}
+                        </div>
+                        {m.reply ? (
+                          <div className="pl-2 border-l-2 border-emerald-400">
+                            <span className="font-bold text-emerald-800">{t('Shop')}:</span> {m.reply}
+                          </div>
+                        ) : role !== 'admin' ? (
+                          <div className="flex gap-1.5">
+                            <input
+                              value={replyText[`${item.id}_${i}`] || ''}
+                              onChange={(e) => setReplyText((r) => ({ ...r, [`${item.id}_${i}`]: e.target.value }))}
+                              placeholder={t('Your answer')}
+                              className="flex-1 px-2 py-1 border border-slate-300 rounded-md bg-white"
+                            />
+                            <button type="button" onClick={() => answer(item, i)} className="px-2.5 py-1 bg-emerald-600 text-white rounded-md font-bold">
+                              {t('Answer')}
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="font-semibold text-red-700">{t('Waiting for the shop to answer')}</div>
+                        )}
+                      </div>
+                    ))}
+                    {role === 'admin' && item.status === 'pending' && (
+                      <div className="flex flex-wrap gap-1.5">
+                        <input
+                          value={askText[item.id] || ''}
+                          onChange={(e) => setAskText((a) => ({ ...a, [item.id]: e.target.value }))}
+                          placeholder={defaultAsk}
+                          className="flex-1 min-w-[160px] px-2 py-1 border border-slate-300 rounded-md bg-white"
+                        />
+                        <button type="button" onClick={() => askShop(item)} className="px-2.5 py-1 bg-amber-600 text-white rounded-md font-bold">
+                          {t('Ask the shop')}
+                        </button>
+                        {shopPhoneFor(item) && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openWhatsAppTo(
+                                shopPhoneFor(item),
+                                t('Head Office: about the held file of {0} (SP {1}). {2}', item.customerName, item.oldSpNumber, (askText[item.id] || '').trim() || defaultAsk)
+                              )
+                            }
+                            className="px-2.5 py-1 bg-emerald-600 text-white rounded-md font-bold"
+                          >
+                            {t('WhatsApp the shop')}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
                 <div className="p-1 bg-amber-50 border border-amber-200 rounded text-amber-900 text-[11px] font-medium mt-1">{t('Reason: {0}', item.reason)}
                 </div>
               </div>

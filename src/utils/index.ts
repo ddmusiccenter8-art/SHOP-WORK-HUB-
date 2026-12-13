@@ -616,6 +616,7 @@ export function normalizeSaleSubmission(
     tenureMonths: optionalNumber(raw.tenureMonths),
     monthlyRental: optionalNumber(raw.monthlyRental),
     warrantyMonths: optionalNumber(raw.warrantyMonths),
+    nicMessages: raw.nicMessages,
   };
 }
 
@@ -661,6 +662,7 @@ export function normalizeMainShopSale(id: string, raw: Record<string, unknown>):
     totalMrp: mrp,
     totalDiscount: discount,
     discountPercent: optionalNumber(raw.discountPercent),
+    nicMessages: raw.nicMessages,
     netTotal,
     netProfit: raw.netProfit !== undefined ? Number(raw.netProfit) : undefined,
     downPayment: raw.downPayment !== undefined ? Number(raw.downPayment) : undefined,

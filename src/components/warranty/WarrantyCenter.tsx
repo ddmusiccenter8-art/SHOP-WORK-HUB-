@@ -91,9 +91,15 @@ const WarrantyWorkspace: React.FC<Props & { mainSales: MainShopSale[] }> = ({ cu
 
   const claims = useMemo(() => {
     const all = claimsState.docs.map((d) => normalizeClaim(d.id, d.raw));
-    const mine = isShop ? all.filter((c) => c.shopKey === shopKey || myKeys.includes(c.shopKey.toLowerCase())) : all;
+    // Only the super admin sees every shop's claims; a cashier the main shop's, a shop its own
+    const mine =
+      currentUser.role === 'admin'
+        ? all
+        : isShop
+          ? all.filter((c) => c.shopKey === shopKey || myKeys.includes(c.shopKey.toLowerCase()))
+          : all.filter((c) => c.shopKey === 'main');
     return mine.sort((a, b) => b.createdAt - a.createdAt);
-  }, [claimsState.docs, isShop, shopKey, myKeys]);
+  }, [claimsState.docs, isShop, shopKey, myKeys, currentUser.role]);
 
   // New claim
   const [lookup, setLookup] = useState('');
@@ -106,12 +112,41 @@ const WarrantyWorkspace: React.FC<Props & { mainSales: MainShopSale[] }> = ({ cu
   const [saving, setSaving] = useState(false);
 
   // List
-  const [filter, setFilter] = useState<'open' | 'ready' | 'done' | 'all'>('open');
+  const [filter, setFilter] = useState<'open' | 'ready' | 'done' | 'all' | 'questions'>('open');
   const [search, setSearch] = useState('');
   const [receipt, setReceipt] = useState<WarrantyClaim | null>(null);
   const [showLock, setShowLock] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [waNumbers, setWaNumbers] = useState<Record<string, string>>({});
+  const [askText, setAskText] = useState<Record<string, string>>({});
+  const [replyText, setReplyText] = useState<Record<string, string>>({});
+  const isAdmin = currentUser.role === 'admin';
+  const me = currentUser.displayName || currentUser.email || '';
+
+  // Head Office asks the shop about a claim; the shop answers. Kept on the claim.
+  const askShop = async (c: WarrantyClaim) => {
+    const text = (askText[c.id] || '').trim() || t('Have you followed up on this claim? Has the phone come back from the service center?');
+    try {
+      await updateDoc(doc(db, CLAIMS, c.id), { messages: [...c.messages, { at: Date.now(), by: me, text }] });
+      setAskText((a) => ({ ...a, [c.id]: '' }));
+      playSound('success');
+    } catch (err) {
+      alert(t('Could not save: {0}', err instanceof Error ? err.message : String(err)));
+    }
+  };
+  const answer = async (c: WarrantyClaim, index: number) => {
+    const reply = (replyText[`${c.id}_${index}`] || '').trim();
+    if (!reply) return;
+    const messages = c.messages.map((m, i) => (i === index ? { ...m, reply, repliedAt: Date.now(), repliedBy: me } : m));
+    try {
+      await updateDoc(doc(db, CLAIMS, c.id), { messages });
+      setReplyText((r) => ({ ...r, [`${c.id}_${index}`]: '' }));
+      playSound('success');
+    } catch (err) {
+      alert(t('Could not save: {0}', err instanceof Error ? err.message : String(err)));
+    }
+  };
+  const shopPhoneFor = (c: WarrantyClaim) => shops.find((s) => s.id === c.shopKey)?.phone || c.shopPhone;
 
   const until = warrantyEnd(form.saleDate, form.warrantyMonths);
   const inWarranty = !!until && until >= today;
@@ -201,6 +236,7 @@ const WarrantyWorkspace: React.FC<Props & { mainSales: MainShopSale[] }> = ({ cu
       history: [{ step: 'received', at: now, by }],
       expectedBy: addWorkingDays(now, SERVICE_WORKING_DAYS),
       source: found ? found.source : 'manual',
+      messages: [],
     };
     setSaving(true);
     try {
@@ -254,7 +290,9 @@ const WarrantyWorkspace: React.FC<Props & { mainSales: MainShopSale[] }> = ({ cu
     openWhatsAppTo(to, msg);
   };
 
+  const waitingAnswers = claims.filter((c) => c.messages.some((m) => !m.reply));
   const visible = claims.filter((c) => {
+    if (filter === 'questions') return c.messages.some((m) => !m.reply);
     if (filter === 'open' && (c.status === 'delivered' || c.status === 'at_shop')) return false;
     if (filter === 'ready' && c.status !== 'at_shop') return false;
     if (filter === 'done' && c.status !== 'delivered') return false;
@@ -288,6 +326,16 @@ const WarrantyWorkspace: React.FC<Props & { mainSales: MainShopSale[] }> = ({ cu
         <div className="p-3 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-semibold">
           {t('Warranty claims could not be loaded: {0}', claimsState.error)}
         </div>
+      )}
+
+      {!isAdmin && waitingAnswers.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setFilter('questions')}
+          className="w-full text-left p-4 rounded-2xl bg-red-50 border border-red-300 text-red-900 text-sm font-bold"
+        >
+          {t('Head Office has asked about {0} claim(s). Tap to see and answer.', waitingAnswers.length)}
+        </button>
       )}
 
       {/* New claim */}
@@ -465,6 +513,7 @@ const WarrantyWorkspace: React.FC<Props & { mainSales: MainShopSale[] }> = ({ cu
                 ['ready', t('Ready to collect ({0})', counts.ready)],
                 ['done', t('Delivered ({0})', counts.done)],
                 ['all', t('All')],
+                ...(waitingAnswers.length ? ([['questions', t('Head Office questions ({0})', waitingAnswers.length)]] as const) : []),
               ] as const
             ).map(([k, l]) => (
               <button
@@ -593,6 +642,65 @@ const WarrantyWorkspace: React.FC<Props & { mainSales: MainShopSale[] }> = ({ cu
                         <PatternLock value={c.lockCode} onChange={() => undefined} readOnly />
                       ) : (
                         <span className="font-mono font-bold text-base">{c.lockCode}</span>
+                      )}
+                    </div>
+                  )}
+                  {(c.messages.length > 0 || isAdmin) && (
+                    <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2 text-xs">
+                      {c.messages.map((m, i) => (
+                        <div key={m.at} className="space-y-1">
+                          <div>
+                            <span className="font-bold text-amber-900">{t('Head Office')}:</span> {m.text}
+                            <span className="text-[10px] text-slate-500"> &bull; {new Date(m.at).toLocaleString()}</span>
+                          </div>
+                          {m.reply ? (
+                            <div className="pl-3 border-l-2 border-emerald-400">
+                              <span className="font-bold text-emerald-800">{t('Shop')}:</span> {m.reply}
+                              <span className="text-[10px] text-slate-500"> &bull; {m.repliedBy}</span>
+                            </div>
+                          ) : !isAdmin ? (
+                            <div className="flex gap-2">
+                              <input
+                                value={replyText[`${c.id}_${i}`] || ''}
+                                onChange={(e) => setReplyText((r) => ({ ...r, [`${c.id}_${i}`]: e.target.value }))}
+                                placeholder={t('Your answer')}
+                                className="flex-1 px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                              />
+                              <button type="button" onClick={() => answer(c, i)} className="px-3 py-1.5 bg-emerald-600 text-white rounded-lg font-bold">
+                                {t('Answer')}
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="text-[11px] font-semibold text-red-700">{t('Waiting for the shop to answer')}</div>
+                          )}
+                        </div>
+                      ))}
+                      {isAdmin && (
+                        <div className="flex flex-wrap gap-2">
+                          <input
+                            value={askText[c.id] || ''}
+                            onChange={(e) => setAskText((a) => ({ ...a, [c.id]: e.target.value }))}
+                            placeholder={t('Have you followed up on this claim? Has the phone come back from the service center?')}
+                            className="flex-1 min-w-[200px] px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                          />
+                          <button type="button" onClick={() => askShop(c)} className="px-3 py-1.5 bg-amber-600 text-white rounded-lg font-bold">
+                            {t('Ask the shop')}
+                          </button>
+                          {shopPhoneFor(c) && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openWhatsAppTo(
+                                  shopPhoneFor(c),
+                                  t('Head Office: about warranty claim {0} ({1}, {2}). {3}', c.claimNo, c.customerName, c.model, (askText[c.id] || '').trim() || t('Have you followed up on this claim? Has the phone come back from the service center?'))
+                                )
+                              }
+                              className="px-3 py-1.5 bg-emerald-600 text-white rounded-lg font-bold flex items-center gap-1"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" /> {t('WhatsApp the shop')}
+                            </button>
+                          )}
+                        </div>
                       )}
                     </div>
                   )}

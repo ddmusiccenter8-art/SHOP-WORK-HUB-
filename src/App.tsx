@@ -1,4 +1,5 @@
 import { UpdateBanner } from './components/common/UpdateBanner';
+import { HeadOfficeQuestionsBar } from './components/common/HeadOfficeQuestionsBar';
 import { WarrantyCenter } from './components/warranty/WarrantyCenter';
 import { WarrantyTrackPage } from './components/warranty/WarrantyTrackPage';
 
@@ -203,6 +204,8 @@ export const App: React.FC = () => {
           </nav>
         </div>
       </header>
+
+      {currentUser.role !== 'admin' && <HeadOfficeQuestionsBar currentUser={currentUser} onOpen={(tab) => setActiveTab(tab)} />}
 
       {/* Preview Mode Notice (when launched via Dev Preview without Firebase login) */}
       {currentUser.uid === 'dev-user-123' && (

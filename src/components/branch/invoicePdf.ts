@@ -227,10 +227,8 @@ function drawInvoice(ctx: CanvasRenderingContext2D, m: InvoiceModel, logo: HTMLI
 }
 
 /** One-page PDF holding one JPEG, sized to A4. */
-export function jpegToPdf(jpeg: Uint8Array, imgW: number, imgH: number): Blob {
+export function jpegToPdf(jpeg: Uint8Array, imgW: number, imgH: number, pageW = 595.28, pageH = 841.89): Blob {
   const enc = new TextEncoder();
-  const pageW = 595.28;
-  const pageH = 841.89;
   const parts: Uint8Array[] = [];
   const offsets: number[] = [];
   let length = 0;

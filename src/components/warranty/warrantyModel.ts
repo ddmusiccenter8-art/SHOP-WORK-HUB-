@@ -38,6 +38,29 @@ export interface HistoryEntry {
   note?: string;
 }
 
+/** A question from Head Office to the shop about a claim, and the shop's answer */
+export interface AdminMessage {
+  at: number;
+  by: string;
+  text: string;
+  reply?: string;
+  repliedAt?: number;
+  repliedBy?: string;
+}
+
+export function normalizeMessages(raw: unknown): AdminMessage[] {
+  if (!Array.isArray(raw)) return [];
+  return (raw as Array<Record<string, unknown>>).map((m) => ({
+    at: Number(m.at) || 0,
+    by: str(m.by),
+    text: str(m.text),
+    // Only keys with a value, so the list can be saved back to Firestore
+    ...(m.reply ? { reply: str(m.reply), repliedAt: Number(m.repliedAt) || 0, repliedBy: str(m.repliedBy) } : {}),
+  }));
+}
+
+export const unanswered = (msgs: AdminMessage[]) => msgs.filter((m) => !m.reply).length;
+
 export interface WarrantyClaim {
   id: string;
   claimNo: string;
@@ -73,6 +96,8 @@ export interface WarrantyClaim {
   expectedBy: string;
   /** Where the sale details came from: found in our records, or typed in */
   source: 'main_sale' | 'branch_sale' | 'manual';
+  /** Questions from Head Office (newest last) */
+  messages: AdminMessage[];
 }
 
 const str = (v: unknown) => (v === undefined || v === null ? '' : String(v));
@@ -120,6 +145,7 @@ export function normalizeClaim(id: string, raw: Record<string, unknown>): Warran
     history,
     expectedBy: str(raw.expectedBy),
     source: (['main_sale', 'branch_sale'].includes(str(raw.source)) ? raw.source : 'manual') as WarrantyClaim['source'],
+    messages: normalizeMessages(raw.messages),
   };
 }
 

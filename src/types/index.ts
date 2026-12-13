@@ -104,6 +104,8 @@ export interface SaleSubmission {
   monthlyRental?: number;
   /** Warranty on the phone, in months (from the stock item) */
   warrantyMonths?: number;
+  /** Head Office questions about a NIC hold on this sale (raw list) */
+  nicMessages?: unknown;
 }
 
 export interface RegisteredShop {
@@ -162,6 +164,8 @@ export interface MainShopSale {
   totalDiscount: number;
   /** Set when the discount was given as a % of the MRP */
   discountPercent?: number;
+  /** Head Office questions about a NIC hold on this bill (raw list) */
+  nicMessages?: unknown;
   netTotal: number;
   netProfit?: number;
   downPayment?: number;
@@ -236,6 +240,8 @@ export interface NicClearItem {
   shopName?: string;
   /** NIC entered when the file was cleared, if the customer's NIC changed */
   newCustomerNic?: string;
+  /** Questions from Head Office and the shop's answers */
+  messages?: Array<{ at: number; by: string; text: string; reply?: string; repliedAt?: number; repliedBy?: string }>;
 }
 
 export type UserRole = 'admin' | 'shop' | 'cashier';
