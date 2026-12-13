@@ -37,7 +37,6 @@ export const WarrantyReceiptModal: React.FC<{ claim: WarrantyClaim; onClose: () 
       .catch((err) => alive && setError(String(err)));
     const done = () => {
       document.body.classList.remove('printing-invoice');
-      document.getElementById('pos-page-size')?.remove();
     };
     window.addEventListener('afterprint', done);
     return () => {
@@ -76,15 +75,44 @@ export const WarrantyReceiptModal: React.FC<{ claim: WarrantyClaim; onClose: () 
     }
   };
 
+  // POS slip: printed from its own little page sized exactly to the slip (80 mm roll, 72 mm printable,
+  // no margins, so the browser adds no date/title and the slip fills the paper width).
+  const printPos = () => {
+    if (!image) return;
+    const probe = new Image();
+    probe.onload = () => {
+      const widthMm = 72;
+      const heightMm = Math.ceil((widthMm * probe.height) / probe.width) + 6;
+      const frame = document.createElement('iframe');
+      frame.setAttribute('aria-hidden', 'true');
+      frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+      document.body.appendChild(frame);
+      const d = frame.contentDocument;
+      if (!d || !frame.contentWindow) return frame.remove();
+      d.open();
+      d.write(
+        `<!doctype html><html><head><title>${claim.claimNo}</title><style>` +
+          `@page{size:80mm ${heightMm}mm;margin:0}` +
+          `html,body{margin:0;padding:0;background:#fff}` +
+          `img{display:block;width:${widthMm}mm;height:auto;margin:2mm auto 0}` +
+          `</style></head><body><img src="${image}" alt=""></body></html>`
+      );
+      d.close();
+      const go = () => {
+        frame.contentWindow?.focus();
+        frame.contentWindow?.print();
+        setTimeout(() => frame.remove(), 60000);
+      };
+      const img = d.querySelector('img');
+      if (img && !img.complete) img.onload = go;
+      else go();
+    };
+    probe.src = image;
+  };
+
   const print = () => {
+    if (size === 'pos') return printPos();
     document.body.classList.add('printing-invoice');
-    if (size === 'pos') {
-      // Tell the printer the paper is an 80 mm roll
-      const style = document.createElement('style');
-      style.id = 'pos-page-size';
-      style.textContent = '@page { size: 80mm auto; margin: 0; } #warranty-receipt { width: 80mm !important; }';
-      document.head.appendChild(style);
-    }
     setTimeout(() => window.print(), 50);
   };
 
