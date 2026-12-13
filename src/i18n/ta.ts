@@ -660,4 +660,11 @@ export const ta: Record<string, string> = {
   "Already in the list with a similar name:": "ஒத்த பெயரில் ஏற்கனவே பட்டியலில் உள்ளனர்:",
   "This phone has not been transferred to your shop. Ask the main shop to transfer it first.": "இந்த போன் உங்கள் கடைக்கு மாற்றப்படவில்லை. முதலில் பிரதான கடையிடம் மாற்றச் சொல்லுங்கள்.",
   "Sold at {0}": "{0} இல் விற்கப்பட்டது",
+  "3. How is it sold?": "3. எப்படி விற்கப்படுகிறது?",
+  "Online transfer": "ஆன்லைன் பரிமாற்றம்",
+  "QR": "QR",
+  "Installment": "தவணை",
+  "4. Customer": "4. வாடிக்கையாளர்",
+  "Customer name (optional)": "வாடிக்கையாளர் பெயர் (விருப்பம்)",
+  "{0} • {1} months • Financed: {2}": "{0} • {1} மாதங்கள் • கடனாக: {2}",
 };

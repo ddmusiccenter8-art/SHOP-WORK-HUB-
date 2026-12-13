@@ -377,6 +377,21 @@ export const CashierPos: React.FC<CashierPosProps> = ({
   );
 
   const isFinanceOrInstallment = saleType !== 'Cash Sale' || hasTenure || downPayment > 0 || docFee > 0;
+  // Installment scheme = a finance company that works with months (Lesi Pay, Fintrex, KOKO, PayEasy...)
+  const installmentCompanies = allSaleModes.filter((m) => m.useTenure);
+  const isInstallment = !!allSaleModes.find((m) => m.name === saleType)?.useTenure;
+  const cashKind = saleType === 'Online Payment' ? 'online' : saleType === 'Cash Sale' ? (paymentMethod === 'QR' ? 'qr' : 'cash') : '';
+  const pickCash = (kind: 'cash' | 'online' | 'qr') => {
+    handleSaleModeChange(kind === 'online' ? 'Online Payment' : 'Cash Sale');
+    if (kind === 'qr') setPaymentMethod('QR');
+    setDownPayment(0);
+    setDocFee(0);
+    setSpNumber('');
+  };
+  const pickCompany = (name: string) => {
+    handleSaleModeChange(name);
+    setHasTenure(true);
+  };
   const autoAmountReceived = isFinanceOrInstallment ? downPayment + docFee : mrpTotal;
   const effectiveAmountReceived = isCashReceivedManual ? cashReceived : autoAmountReceived;
   const financedBalance = Math.max(0, mrpTotal - downPayment);
@@ -429,7 +444,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
     }
     const soldBefore = billItems.find((it) => it.imei.trim() && mainSales.some((s) => s.items.some((i) => i.imei === it.imei.trim())));
     if (soldBefore && !window.confirm(t('IMEI {0} is already on an earlier bill. Sell it again?', soldBefore.imei))) return;
-    if (!customerName.trim() || !customerPhone.trim()) {
+    if ((isInstallment && !customerName.trim()) || !customerPhone.trim()) {
       alert(t('Please enter the customer name and phone number.'));
       return;
     }
@@ -449,8 +464,8 @@ export const CashierPos: React.FC<CashierPosProps> = ({
         spNumber: cleanSp || invoiceNo,
         saleType: saleType,
         source: 'Cashier POS',
-        customerName: customerName.trim(),
-        custName: customerName.trim(),
+        customerName: customerName.trim() || 'Cash Customer',
+        custName: customerName.trim() || 'Cash Customer',
         customerNic: customerNic.trim(),
         custNic: customerNic.trim() || '-',
         customerPhone: customerPhone.trim(),
@@ -574,7 +589,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
   const phonesSoldToday = todaySales.reduce((acc, s) => acc + Math.max(1, s.items.length), 0);
   const salesValueToday = todaySales.reduce((acc, s) => acc + (s.netTotal || 0), 0);
   // Cash actually taken at the counter: the full price on cash sales, only down payment + doc fee on finance sales
-  const isCashOrCard = (s: MainShopSale) => ['Cash', 'Card', 'Credit Card', 'Bank Transfer', 'Online Payment'].includes(s.paymentMethod);
+  const isCashOrCard = (s: MainShopSale) => ['Cash', 'Card', 'Credit Card', 'Bank Transfer', 'Online Payment', 'QR'].includes(s.paymentMethod);
   const isFinanced = (s: MainShopSale) => !isCashOrCard(s) || Boolean(s.downPayment || s.tenureMonths);
   const cashToday = todaySales.reduce((acc, s) => {
     if (isFinanced(s)) return acc + (s.downPayment || 0) + (s.docFee || 0);
@@ -891,20 +906,66 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                 )}
               </div>
 
-              <div className="text-xs font-bold text-slate-700 uppercase tracking-wide pt-1">{t('3. Customer')}</div>
-
-              {/* Row 2: SP Number -> Customer NIC -> Customer Name -> Customer Mobile Number */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
-                <div>
-                  <label className="text-xs font-semibold text-slate-600 block mb-1">{t('SP number')}</label>
-                  <input
-                    type="text"
-                    value={spNumber}
-                    onChange={(e) => setSpNumber(e.target.value)}
-                    placeholder="e.g. SP202611-113516"
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-mono focus:outline-none focus:ring-2 focus:ring-red-500"
-                  />
+              {/* 3. How is it sold: cash (cash / online / QR) or an installment scheme */}
+              <div className="text-xs font-bold text-slate-700 uppercase tracking-wide pt-1">{t('3. How is it sold?')}</div>
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-bold text-slate-500 w-24">{t('Cash sale')}</span>
+                  {([
+                    ['cash', t('Cash')],
+                    ['online', t('Online transfer')],
+                    ['qr', t('QR')],
+                  ] as const).map(([kind, label]) => (
+                    <button
+                      key={kind}
+                      type="button"
+                      onClick={() => pickCash(kind)}
+                      aria-pressed={cashKind === kind}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition ${
+                        cashKind === kind ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                      }`}
+                    >{label}</button>
+                  ))}
                 </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-bold text-slate-500 w-24">{t('Installment')}</span>
+                  {installmentCompanies.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => pickCompany(m.name)}
+                      aria-pressed={saleType === m.name}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition ${
+                        saleType === m.name ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                      }`}
+                    >{m.name}</button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      openCompanyForm(null);
+                      setIsAddCompanyOpen(true);
+                    }}
+                    className="px-3 py-2 rounded-xl text-xs font-bold border border-dashed border-slate-300 text-slate-500 hover:bg-slate-50"
+                  >{t('+ Add company / change commission...')}</button>
+                </div>
+              </div>
+
+              {/* 4. Customer: an installment needs the SP number; a cash sale only the NIC and phone */}
+              <div className="text-xs font-bold text-slate-700 uppercase tracking-wide pt-1">{t('4. Customer')}</div>
+              <div className={`grid grid-cols-1 sm:grid-cols-2 ${isInstallment ? 'md:grid-cols-4' : 'md:grid-cols-3'} gap-3`}>
+                {isInstallment && (
+                  <div>
+                    <label className="text-xs font-semibold text-slate-600 block mb-1">{t('SP number')}</label>
+                    <input
+                      type="text"
+                      value={spNumber}
+                      onChange={(e) => setSpNumber(e.target.value)}
+                      placeholder="e.g. SP202611-113516"
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-mono focus:outline-none focus:ring-2 focus:ring-red-500"
+                    />
+                  </div>
+                )}
 
                 <div>
                   <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Customer NIC')}</label>
@@ -914,18 +975,6 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                     onChange={(e) => setCustomerNic(e.target.value)}
                     placeholder="e.g. 199512345678"
                     className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-mono focus:outline-none focus:ring-2 focus:ring-red-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Customer name *')}</label>
-                  <input
-                    type="text"
-                    required
-                    value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
-                    placeholder="e.g. K. G. Nimal Perera"
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
                   />
                 </div>
 
@@ -940,35 +989,56 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                     className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
                   />
                 </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-slate-600 block mb-1">
+                    {isInstallment ? t('Customer name *') : t('Customer name (optional)')}
+                  </label>
+                  <input
+                    type="text"
+                    required={isInstallment}
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                    placeholder="e.g. K. G. Nimal Perera"
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
+                  />
+                </div>
               </div>
 
-              <div className="text-xs font-bold text-slate-700 uppercase tracking-wide pt-1">{t('4. Payment')}</div>
-
-              {/* Row 3: Sale Mode / Finance Company (with + Add Company inside dropdown), Staff & Payment Method */}
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                <div>
-                  <label className="text-xs font-semibold text-slate-600 block mb-1">{t('How is it sold? *')}</label>
-                  <select
-                    value={saleType}
-                    onChange={(e) => {
-                      if (e.target.value === '__ADD_COMPANY__') {
-                        openCompanyForm(null);
-                        setIsAddCompanyOpen(true);
-                        return;
-                      }
-                      handleSaleModeChange(e.target.value);
-                    }}
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-red-500"
-                  >
-                    {allSaleModes.map((mode) => (
-                      <option key={mode.id} value={mode.name}>
-                        {mode.id === 'cash' ? t('Cash sale') : mode.name}
-                      </option>
-                    ))}
-                    <option value="__ADD_COMPANY__">{t('+ Add company / change commission...')}</option>
-                  </select>
+              {isInstallment && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 bg-blue-50/60 border border-blue-200 rounded-2xl">
+                  <div>
+                    <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Months *')}</label>
+                    <select
+                      value={tenureMonths}
+                      onChange={(e) => setTenureMonths(Number(e.target.value))}
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-bold text-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                      {TENURE_MONTH_CHOICES.map((m) => (
+                        <option key={m} value={m}>
+                          {t('{0} months', m)}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Monthly payment')}</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={monthlyRental || ''}
+                      onChange={(e) => setMonthlyRental(parseFloat(e.target.value) || 0)}
+                      placeholder={t('Optional')}
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+                  <div className="sm:col-span-2 text-[11px] font-semibold text-blue-800">
+                    {t('{0} • {1} months • Financed: {2}', saleType, tenureMonths, formatLKR(financedBalance))}
+                  </div>
                 </div>
+              )}
 
+              {/* Who sold it */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
                 <div>
                   <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Staff member')}</label>
                   <select
@@ -983,74 +1053,6 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                     ))}
                   </select>
                 </div>
-
-                <div>
-                  <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Paid by')}</label>
-                  <select
-                    value={paymentMethod}
-                    onChange={(e) => setPaymentMethod(e.target.value)}
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
-                  >
-                    <option value="Cash">{t('Cash')}</option>
-                    <option value="Card">{t('Card')}</option>
-                    <option value="Bank Transfer">{t('Bank transfer')}</option>
-                    {allSaleModes
-                      .filter((m) => m.name !== 'Cash Sale' && m.name !== 'Credit Card' && m.name !== 'Online Payment')
-                      .map((m) => (
-                        <option key={m.id} value={m.name}>
-                          {m.name}
-                        </option>
-                      ))}
-                  </select>
-                </div>
-              </div>
-
-              {/* Installment / Tenure Option Panel */}
-              <div className="p-3.5 bg-slate-50/90 border border-slate-200 rounded-2xl space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={hasTenure}
-                      onChange={(e) => setHasTenure(e.target.checked)}
-                      className="rounded border-slate-400 text-red-600 focus:ring-red-500"
-                    />
-                    <span>{t('Monthly installments')}</span>
-                  </label>
-                  <span className="text-[11px] font-semibold text-slate-500">
-                    {saleType} {hasTenure ? t('• {0} months • Financed: {1}', tenureMonths, formatLKR(financedBalance)) : ''}
-                  </span>
-                </div>
-
-                {hasTenure && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                    <div>
-                      <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Months *')}</label>
-                      <select
-                        value={tenureMonths}
-                        onChange={(e) => setTenureMonths(Number(e.target.value))}
-                        className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-bold text-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                      >
-                        {TENURE_MONTH_CHOICES.map((m) => (
-                          <option key={m} value={m}>
-                            {t('{0} months', m)}</option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Monthly payment')}</label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        value={monthlyRental || ''}
-                        onChange={(e) => setMonthlyRental(parseFloat(e.target.value) || 0)}
-                        placeholder={t('Optional')}
-                        className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                      />
-                    </div>
-                  </div>
-                )}
               </div>
 
               {/* Pricing Details: Selling Price (Total MRP) | Down Payment | Document Fees | Amount Received (DP + Doc Fee) */}
@@ -1062,6 +1064,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                   </div>
                 </div>
 
+                {isInstallment && (<>
                 <div>
                   <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Down payment')}</label>
                   <input
@@ -1083,6 +1086,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                     className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-semibold text-amber-700 focus:outline-none focus:ring-2 focus:ring-amber-500"
                   />
                 </div>
+                </>)}
 
                 <div>
                   <div className="flex items-center justify-between mb-1">

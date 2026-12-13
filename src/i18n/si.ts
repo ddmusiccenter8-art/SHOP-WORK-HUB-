@@ -660,4 +660,11 @@ export const si: Record<string, string> = {
   "Already in the list with a similar name:": "සමාන නමකින් දැනටමත් list එකේ ඉන්නවා:",
   "This phone has not been transferred to your shop. Ask the main shop to transfer it first.": "මේ ෆෝන් එක ඔයාගේ ෂොප් එකට transfer කරලා නැහැ. කලින් ප්‍රධාන ෂොප් එකෙන් transfer කරගන්න.",
   "Sold at {0}": "{0} එකේ විකුණුවා",
+  "3. How is it sold?": "3. විකුණන්නේ කොහොමද?",
+  "Online transfer": "Online transfer",
+  "QR": "QR",
+  "Installment": "වාරික",
+  "4. Customer": "4. පාරිභෝගිකයා",
+  "Customer name (optional)": "පාරිභෝගිකයාගේ නම (අවශ්‍ය නම් පමණක්)",
+  "{0} • {1} months • Financed: {2}": "{0} • මාස {1} • ණයට යන ගාණ: {2}",
 };
