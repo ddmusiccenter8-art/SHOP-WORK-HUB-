@@ -667,4 +667,6 @@ export const si: Record<string, string> = {
   "4. Customer": "4. පාරිභෝගිකයා",
   "Customer name (optional)": "පාරිභෝගිකයාගේ නම (අවශ්‍ය නම් පමණක්)",
   "{0} • {1} months • Financed: {2}": "{0} • මාස {1} • ණයට යන ගාණ: {2}",
+  "Discount": "වට්ටම",
+  "Discount {0} • Net total {1}": "වට්ටම {0} • ශුද්ධ එකතුව {1}",
 };

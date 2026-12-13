@@ -138,6 +138,12 @@ export const PrintableInvoice: React.FC<PrintableInvoiceProps> = ({ sale, branch
             </>
           ) : (
             <>
+              {sale.totalDiscount > 0 && (
+                <div className="flex justify-between py-1 border-b border-slate-100 text-rose-700 font-medium">
+                  <span>Discount{sale.discountPercent ? ` (${sale.discountPercent}%)` : ''}:</span>
+                  <span>- {formatLKR(sale.totalDiscount)}</span>
+                </div>
+              )}
               <div className="flex justify-between py-1.5 border-b-2 border-slate-900 text-base font-bold text-slate-900">
                 <span>Net Total:</span>
                 <span className="text-red-600">{formatLKR(sale.netTotal)}</span>

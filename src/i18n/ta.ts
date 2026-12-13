@@ -667,4 +667,6 @@ export const ta: Record<string, string> = {
   "4. Customer": "4. வாடிக்கையாளர்",
   "Customer name (optional)": "வாடிக்கையாளர் பெயர் (விருப்பம்)",
   "{0} • {1} months • Financed: {2}": "{0} • {1} மாதங்கள் • கடனாக: {2}",
+  "Discount": "தள்ளுபடி",
+  "Discount {0} • Net total {1}": "தள்ளுபடி {0} • நிகர மொத்தம் {1}",
 };

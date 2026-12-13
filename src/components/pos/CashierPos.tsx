@@ -115,6 +115,9 @@ export const CashierPos: React.FC<CashierPosProps> = ({
   }, [staffSuggestions, staffName]);
   const [paymentMethod, setPaymentMethod] = useState<string>('Cash');
   const [downPayment, setDownPayment] = useState<number>(0);
+  // Discount on a cash / online / QR sale: an amount or a % of the MRP
+  const [discountMode, setDiscountMode] = useState<'amount' | 'percent'>('amount');
+  const [discountValue, setDiscountValue] = useState<number>(0);
   const [docFee, setDocFee] = useState<number>(0);
   const [cashReceived, setCashReceived] = useState<number>(0);
   const [isCashReceivedManual, setIsCashReceivedManual] = useState(false);
@@ -392,7 +395,13 @@ export const CashierPos: React.FC<CashierPosProps> = ({
     handleSaleModeChange(name);
     setHasTenure(true);
   };
-  const autoAmountReceived = isFinanceOrInstallment ? downPayment + docFee : mrpTotal;
+  const discountAmount = isInstallment
+    ? 0
+    : roundCurrency(
+        Math.min(mrpTotal, Math.max(0, discountMode === 'percent' ? mrpTotal * (Math.min(100, discountValue) / 100) : discountValue))
+      );
+  const netTotal = roundCurrency(mrpTotal - discountAmount);
+  const autoAmountReceived = isFinanceOrInstallment ? downPayment + docFee : netTotal;
   const effectiveAmountReceived = isCashReceivedManual ? cashReceived : autoAmountReceived;
   const financedBalance = Math.max(0, mrpTotal - downPayment);
   // Our own phones on a finance plan: the company keeps a % of MRP and pays the rest after N days
@@ -400,7 +409,16 @@ export const CashierPos: React.FC<CashierPosProps> = ({
   const paybackDays = companyPaybackDays(allSaleModes, saleType);
   const ownStockFee = roundCurrency(ownStockValue * (companyOwnStockFeePercent(allSaleModes, saleType) / 100));
   const companyDue = paybackDays > 0 ? roundCurrency(Math.max(0, ownStockValue - (downPayment || 0) - ownStockFee)) : 0;
-  const changeDue = isFinanceOrInstallment ? 0 : Math.max(0, roundCurrency(effectiveAmountReceived - mrpTotal));
+  const changeDue = isFinanceOrInstallment ? 0 : Math.max(0, roundCurrency(effectiveAmountReceived - netTotal));
+  // Share the discount over the phones by price, so each line's selling price is right
+  const lineDiscount = (mrp: number, index: number) => {
+    if (discountAmount <= 0 || mrpTotal <= 0) return 0;
+    if (index === billItems.length - 1) {
+      const before = billItems.slice(0, -1).reduce((s, b) => s + roundCurrency(discountAmount * ((Number(b.mrp) || 0) / mrpTotal)), 0);
+      return roundCurrency(discountAmount - before);
+    }
+    return roundCurrency(discountAmount * ((Number(mrp) || 0) / mrpTotal));
+  };
 
   // Update individual bill item field cleanly
   const updateBillItem = (tempId: string, patch: Partial<BillLineItem>) => {
@@ -477,10 +495,11 @@ export const CashierPos: React.FC<CashierPosProps> = ({
         companySupplied: billItems.some((b) => b.companySupplied),
         isNonInventory: billItems.every((b) => b.isNonInventory),
         mrp: mrpTotal,
-        sellingPrice: mrpTotal,
+        sellingPrice: netTotal,
         buyPrice: buyTotal,
-        discount: 0,
-        items: billItems.map((b) => ({
+        discount: discountAmount,
+        ...(discountAmount > 0 && discountMode === 'percent' ? { discountPercent: discountValue } : {}),
+        items: billItems.map((b, i) => ({
           imei: b.imei.trim(),
           imei2: b.imei2 || '',
           model: b.model.trim(),
@@ -491,14 +510,14 @@ export const CashierPos: React.FC<CashierPosProps> = ({
           buyPrice: b.companySupplied ? 0 : b.buyPrice,
           companySupplied: b.companySupplied,
           commissionPercent: b.companySupplied ? lineRate(b) : undefined,
-          discount: 0,
-          finalPrice: b.mrp,
+          discount: lineDiscount(b.mrp, i),
+          finalPrice: roundCurrency((Number(b.mrp) || 0) - lineDiscount(b.mrp, i)),
           inventoryDocId: b.inventoryDocId || '',
         })),
         paymentMethod: paymentMethod,
         totalMrp: mrpTotal,
-        totalDiscount: 0,
-        netTotal: mrpTotal,
+        totalDiscount: discountAmount,
+        netTotal: netTotal,
         downPayment: downPayment || 0,
         docFee: docFee || 0,
         tenureMonths: hasTenure ? tenureMonths : null,
@@ -569,6 +588,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
       setCustomerPhone('');
       setCustomerNic('');
       setDownPayment(0);
+      setDiscountValue(0);
       const currentMode = allSaleModes.find((m) => m.name === saleType);
       setDocFee(currentMode?.defaultDocFee || 0);
       setMonthlyRental(0);
@@ -1064,6 +1084,38 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                   </div>
                 </div>
 
+                {!isInstallment && (
+                  <div>
+                    <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Discount')}</label>
+                    <div className="flex">
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={discountValue || ''}
+                        onChange={(e) => setDiscountValue(parseFloat(e.target.value) || 0)}
+                        placeholder="0"
+                        aria-label={t('Discount')}
+                        className="w-full min-w-0 px-3 py-2 bg-white border border-slate-300 rounded-l-xl text-sm font-semibold text-rose-700 focus:outline-none focus:ring-2 focus:ring-red-500"
+                      />
+                      {(['amount', 'percent'] as const).map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setDiscountMode(m)}
+                          aria-pressed={discountMode === m}
+                          className={`px-2.5 text-xs font-bold border border-l-0 border-slate-300 last:rounded-r-xl ${
+                            discountMode === m ? 'bg-slate-900 text-white' : 'bg-white text-slate-600'
+                          }`}
+                        >{m === 'amount' ? 'Rs.' : '%'}</button>
+                      ))}
+                    </div>
+                    {discountAmount > 0 && (
+                      <div className="text-[10px] text-rose-700 font-semibold mt-0.5">{t('Discount {0} • Net total {1}', formatLKR(discountAmount), formatLKR(netTotal))}</div>
+                    )}
+                  </div>
+                )}
+
                 {isInstallment && (<>
                 <div>
                   <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Down payment')}</label>
@@ -1110,7 +1162,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                     className="w-full px-3 py-2 bg-emerald-50/70 border border-emerald-300 rounded-xl text-sm font-bold text-emerald-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                   <div className="text-[10px] text-slate-500 mt-0.5">
-                    {isFinanceOrInstallment ? t('Down payment + doc fee: {0}', formatLKR(downPayment + docFee)) : changeDue > 0 ? t('Change to give: {0}', formatLKR(changeDue)) : t('Total = {0}', formatLKR(mrpTotal))}
+                    {isFinanceOrInstallment ? t('Down payment + doc fee: {0}', formatLKR(downPayment + docFee)) : changeDue > 0 ? t('Change to give: {0}', formatLKR(changeDue)) : t('Total = {0}', formatLKR(netTotal))}
                   </div>
                 </div>
               </div>
@@ -1162,7 +1214,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                   ) : (
                     <>
                       <CheckCircle2 className="w-5 h-5" />
-                      <span>{t('Save sale and print bill ({0})', formatLKR(mrpTotal))}</span>
+                      <span>{t('Save sale and print bill ({0})', formatLKR(isInstallment ? mrpTotal : netTotal))}</span>
                     </>
                   )}
                 </button>

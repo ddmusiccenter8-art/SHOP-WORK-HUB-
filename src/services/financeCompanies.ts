@@ -32,7 +32,7 @@ const builtin = (id: string, name: string, useTenure: boolean, defaultDocFee = 0
 const BUILTIN_COMPANIES: FinanceCompany[] = [
   builtin('cash', 'Cash Sale', false),
   builtin('lesi_pay', LESI_PAY, true, 0, DEFAULT_LESI_PAY_PERCENT, DEFAULT_LESI_PAYBACK_DAYS, DEFAULT_LESI_OWN_STOCK_FEE_PERCENT),
-  builtin('dialog_fin', 'Dialog Finance', true),
+  // 'Dialog Finance' is the same as Dialog Lesi Pay, so it is not listed separately
   builtin('fintrex', 'Fintrex Loan', true, 2600),
   builtin('ez_cash', 'Dialog eZ Cash', false),
   builtin('helios', 'Helios', true),

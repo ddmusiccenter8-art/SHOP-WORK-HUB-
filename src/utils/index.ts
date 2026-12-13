@@ -658,6 +658,7 @@ export function normalizeMainShopSale(id: string, raw: Record<string, unknown>):
     paymentMethod: String(raw.paymentMethod || raw.source || 'Cash'),
     totalMrp: mrp,
     totalDiscount: discount,
+    discountPercent: optionalNumber(raw.discountPercent),
     netTotal,
     netProfit: raw.netProfit !== undefined ? Number(raw.netProfit) : undefined,
     downPayment: raw.downPayment !== undefined ? Number(raw.downPayment) : undefined,

@@ -156,6 +156,8 @@ export interface MainShopSale {
   paymentMethod: string;
   totalMrp: number;
   totalDiscount: number;
+  /** Set when the discount was given as a % of the MRP */
+  discountPercent?: number;
   netTotal: number;
   netProfit?: number;
   downPayment?: number;
