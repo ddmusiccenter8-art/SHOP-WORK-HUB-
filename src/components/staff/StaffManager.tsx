@@ -272,13 +272,23 @@ export const StaffManager: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">
             {t('Month')}
-            <input
-              type="month"
+            {/* A plain list of months works on every phone and browser (Safari has no month picker) */}
+            <select
               value={month}
-              max={today.slice(0, 7)}
-              onChange={(e) => e.target.value && setMonth(e.target.value)}
+              onChange={(e) => setMonth(e.target.value)}
               className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-xl text-xs"
-            />
+            >
+              {Array.from({ length: 12 }, (_, i) => {
+                const [y, m] = today.slice(0, 7).split('-').map(Number);
+                const d = new Date(y, m - 1 - i, 1);
+                const v = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+                return (
+                  <option key={v} value={v}>
+                    {d.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}
+                  </option>
+                );
+              })}
+            </select>
           </label>
 
           {duplicateSales.length > 0 && (

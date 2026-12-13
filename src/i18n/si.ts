@@ -669,4 +669,10 @@ export const si: Record<string, string> = {
   "{0} • {1} months • Financed: {2}": "{0} • මාස {1} • ණයට යන ගාණ: {2}",
   "Discount": "වට්ටම",
   "Discount {0} • Net total {1}": "වට්ටම {0} • ශුද්ධ එකතුව {1}",
+  "Share PDF (WhatsApp)": "PDF එක share කරන්න (WhatsApp)",
+  "Download PDF": "PDF එක download කරන්න",
+  "PDF not available": "PDF එක හදන්න බැරි වුණා",
+  "Making PDF...": "PDF එක හදනවා...",
+  "Share sends the PDF to WhatsApp or any app. Download saves it on this device.": "Share එකෙන් PDF එක WhatsApp හෝ වෙන app එකකට යවන්න පුළුවන්. Download එකෙන් මේ device එකේ save වෙනවා.",
+  "Download saves the PDF on this device; you can then send it on WhatsApp.": "Download එකෙන් PDF එක මේ device එකේ save වෙනවා; ඊට පස්සේ WhatsApp එකෙන් යවන්න පුළුවන්.",
 };

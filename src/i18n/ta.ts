@@ -669,4 +669,10 @@ export const ta: Record<string, string> = {
   "{0} • {1} months • Financed: {2}": "{0} • {1} மாதங்கள் • கடனாக: {2}",
   "Discount": "தள்ளுபடி",
   "Discount {0} • Net total {1}": "தள்ளுபடி {0} • நிகர மொத்தம் {1}",
+  "Share PDF (WhatsApp)": "PDF பகிர் (WhatsApp)",
+  "Download PDF": "PDF பதிவிறக்கு",
+  "PDF not available": "PDF கிடைக்கவில்லை",
+  "Making PDF...": "PDF தயாராகிறது...",
+  "Share sends the PDF to WhatsApp or any app. Download saves it on this device.": "பகிர் மூலம் PDF ஐ WhatsApp அல்லது வேறு செயலிக்கு அனுப்பலாம். பதிவிறக்கு இந்தச் சாதனத்தில் சேமிக்கும்.",
+  "Download saves the PDF on this device; you can then send it on WhatsApp.": "பதிவிறக்கு PDF ஐ இந்தச் சாதனத்தில் சேமிக்கும்; பின்னர் WhatsApp இல் அனுப்பலாம்.",
 };

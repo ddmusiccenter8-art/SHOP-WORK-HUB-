@@ -1,14 +1,15 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Printer, X } from 'lucide-react';
+import { Download, MessageCircle, Printer, X } from 'lucide-react';
 import type { RegisteredShop, SaleSubmission } from '../../types';
 import { formatLKR, isCashSaleSubmission } from '../../utils';
 import { useT } from '../../i18n';
 import { localDateStr } from '../../utils/dates';
 import methmiLogo from '../../assets/methmi-logo.png';
+import { invoiceFileName, makeInvoicePdf } from './invoicePdf';
 
 /** Head Office details printed under every shop's name (the licence is ours). */
-const MAIN_BRANCH = {
+export const MAIN_BRANCH = {
   name: 'METHMI MOBILE (PVT) LTD',
   br: 'PV 00352350',
   email: 'Methmimobile2014@gmail.com',
@@ -26,14 +27,41 @@ const timeOf = (ms?: number) => {
   return new Date(ms).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
 };
 
-interface Line {
+export interface Line {
   description: string;
   serial: string;
   price: number;
 }
 
-/** The printable bill for one branch / partner shop sale, built from what was entered in the form. */
-export const BranchInvoice: React.FC<{ sale: SaleSubmission; shop?: RegisteredShop }> = ({ sale, shop }) => {
+export interface InvoiceModel {
+  isCash: boolean;
+  plan: string;
+  price: number;
+  docFee: number;
+  downPayment: number;
+  financed: number;
+  lines: Line[];
+  subTotal: number;
+  shopName: string;
+  shopAddress: string;
+  shopPhone: string;
+  date: string;
+  time: string;
+  months: number;
+  rental: number;
+  notes: string[];
+  invoiceNo: string;
+  mode: string;
+  customerName: string;
+  customerPhone: string;
+  customerNic: string;
+  soldBy: string;
+  /** Payment lines under the grand total; `due` is shown in red */
+  payments: Array<{ label: string; amount: number; due?: boolean }>;
+}
+
+/** Everything the bill shows, worked out once for the screen, the printer and the PDF. */
+export function invoiceModel(sale: SaleSubmission, shop?: RegisteredShop): InvoiceModel {
   const isCash = isCashSaleSubmission(sale);
   const plan = String(sale.loanType || '').trim();
   const price = isCash ? Number(sale.cashSalePrice) || Number(sale.mrp) || 0 : Number(sale.mrp) || 0;
@@ -51,9 +79,6 @@ export const BranchInvoice: React.FC<{ sale: SaleSubmission; shop?: RegisteredSh
   if (docFee > 0) lines.push({ description: `Document charge for ${plan || 'finance'}`, serial: '', price: docFee });
   const subTotal = lines.reduce((s, l) => s + l.price, 0);
 
-  const shopName = shop?.shopName || sale.shopName || 'Branch';
-  const shopAddress = shop?.address || shop?.location || '';
-  const date = sale.originalDate || (sale.timestampMs ? localDateStr(sale.timestampMs) : '');
   const months = isCash ? 0 : Number(sale.tenureMonths) || 0;
   const rental = isCash ? 0 : Number(sale.monthlyRental) || 0;
   const notes = [
@@ -63,8 +88,48 @@ export const BranchInvoice: React.FC<{ sale: SaleSubmission; shop?: RegisteredSh
     // Finance bills always carry the SP line; left blank to write in by hand if it was not entered
     sale.spNumber ? `SP No: ${sale.spNumber}` : isCash ? '' : 'SP No: ____________',
     sale.notes || '',
-  ]
-    .filter(Boolean);
+  ].filter(Boolean);
+
+  const payments: InvoiceModel['payments'] = isCash
+    ? [{ label: 'Paid via Cash:', amount: price }]
+    : [
+        ...(docFee > 0 ? [{ label: 'Paid via Cash (document):', amount: docFee }] : []),
+        ...(downPayment > 0 ? [{ label: 'Paid via Cash (down payment):', amount: downPayment }] : []),
+        { label: `Paid via ${months ? `${months} Months Installment` : 'Installment'}${plan ? ` (${plan})` : ''}:`, amount: financed },
+        { label: 'Balance / Due (Credit):', amount: financed, due: true },
+      ];
+
+  return {
+    isCash,
+    plan,
+    price,
+    docFee,
+    downPayment,
+    financed,
+    lines,
+    subTotal,
+    shopName: shop?.shopName || sale.shopName || 'Branch',
+    shopAddress: shop?.address || shop?.location || '',
+    shopPhone: shop?.phone || '',
+    date: sale.originalDate || (sale.timestampMs ? localDateStr(sale.timestampMs) : ''),
+    time: timeOf(sale.timestampMs),
+    months,
+    rental,
+    notes,
+    invoiceNo: invoiceNumberFor(sale),
+    mode: isCash ? 'Cash' : `${plan} / Cash`,
+    customerName: sale.customerName || 'Cash Customer',
+    customerPhone: sale.customerPhone || '',
+    customerNic: sale.customerNic || '',
+    soldBy: sale.enteredBy || '',
+    payments,
+  };
+}
+
+/** The printable bill for one branch / partner shop sale, built from what was entered in the form. */
+export const BranchInvoice: React.FC<{ sale: SaleSubmission; shop?: RegisteredShop }> = ({ sale, shop }) => {
+  const { isCash, plan, price, docFee, downPayment, financed, lines, subTotal, shopName, shopAddress, months, notes, date } =
+    invoiceModel(sale, shop);
 
   return (
     <div id="branch-invoice" className="bg-white text-slate-900 text-[12px] leading-snug p-8 w-[794px] max-w-full mx-auto print:p-0 print:w-full">
@@ -225,6 +290,55 @@ export const BranchInvoiceModal: React.FC<{ sale: SaleSubmission; shop?: Registe
     };
   }, []);
 
+  // The PDF is made as soon as the bill opens, so Share works straight away on phones
+  const [pdf, setPdf] = useState<File | null>(null);
+  const [pdfError, setPdfError] = useState('');
+  const [preview, setPreview] = useState('');
+  useEffect(() => {
+    let alive = true;
+    const m = invoiceModel(sale, shop);
+    makeInvoicePdf(m, methmiLogo)
+      .then(({ blob, image }) => {
+        if (!alive) return;
+        setPdf(new File([blob], invoiceFileName(m), { type: 'application/pdf' }));
+        setPreview(image);
+      })
+      .catch((err) => alive && setPdfError(String(err)));
+    return () => {
+      alive = false;
+    };
+  }, [sale, shop]);
+
+  const canShareFile = (() => {
+    try {
+      return !!pdf && typeof navigator.canShare === 'function' && navigator.canShare({ files: [pdf] });
+    } catch {
+      return false;
+    }
+  })();
+
+  const downloadPdf = () => {
+    if (!pdf) return;
+    const url = URL.createObjectURL(pdf);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = pdf.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  };
+
+  const sharePdf = async () => {
+    if (!pdf) return;
+    try {
+      await navigator.share({ files: [pdf], title: pdf.name, text: `${invoiceNumberFor(sale)} - ${sale.customerName || ''}`.trim() });
+    } catch (err) {
+      // Closing the share sheet is not an error; anything else falls back to a download
+      if ((err as Error)?.name !== 'AbortError') downloadPdf();
+    }
+  };
+
   const print = () => {
     document.body.classList.add('printing-invoice');
     const prevTitle = document.title;
@@ -246,13 +360,30 @@ export const BranchInvoiceModal: React.FC<{ sale: SaleSubmission; shop?: Registe
       <div className="max-w-[830px] mx-auto print:max-w-none">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3 print:hidden">
           <div className="text-white text-sm font-semibold">{t('Invoice {0}', invoiceNumberFor(sale))}</div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            {canShareFile && (
+              <button
+                type="button"
+                onClick={sharePdf}
+                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"
+              >
+                <MessageCircle className="w-4 h-4" /> {t('Share PDF (WhatsApp)')}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={downloadPdf}
+              disabled={!pdf}
+              className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+            >
+              <Download className="w-4 h-4" /> {pdf ? t('Download PDF') : pdfError ? t('PDF not available') : t('Making PDF...')}
+            </button>
             <button
               type="button"
               onClick={print}
               className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"
             >
-              <Printer className="w-4 h-4" /> {t('Print / Save as PDF')}
+              <Printer className="w-4 h-4" /> {t('Print')}
             </button>
             <button
               type="button"
@@ -264,11 +395,18 @@ export const BranchInvoiceModal: React.FC<{ sale: SaleSubmission; shop?: Registe
             </button>
           </div>
         </div>
-        <div className="rounded-xl overflow-hidden shadow-xl print:shadow-none print:rounded-none">
+        {/* On screen: a picture of the PDF, so it looks the same on a phone as on paper.
+            For printing: the bill itself. */}
+        {preview && (
+          <img src={preview} alt={t('Invoice {0}', invoiceNumberFor(sale))} className="w-full h-auto rounded-xl shadow-xl bg-white print:hidden" />
+        )}
+        <div className={`rounded-xl overflow-hidden shadow-xl print:shadow-none print:rounded-none ${preview ? 'hidden print:block' : ''}`}>
           <BranchInvoice sale={sale} shop={shop} />
         </div>
         <p className="text-[11px] text-slate-200 mt-2 print:hidden">
-          {t('To save a PDF, choose "Save as PDF" as the printer.')}
+          {canShareFile
+            ? t('Share sends the PDF to WhatsApp or any app. Download saves it on this device.')
+            : t('Download saves the PDF on this device; you can then send it on WhatsApp.')}
         </p>
       </div>
     </div>,
