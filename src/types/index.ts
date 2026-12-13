@@ -231,6 +231,11 @@ export interface NicClearItem {
   createdAt: string;
   clearedAt?: string;
   notes?: string;
+  /** Who the file belongs to: 'main' for the main shop, otherwise the shop's id (older files have none = main shop) */
+  shopKey?: string;
+  shopName?: string;
+  /** NIC entered when the file was cleared, if the customer's NIC changed */
+  newCustomerNic?: string;
 }
 
 export type UserRole = 'admin' | 'shop' | 'cashier';

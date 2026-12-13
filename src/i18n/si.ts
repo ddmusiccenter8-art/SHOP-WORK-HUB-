@@ -746,4 +746,6 @@ export const si: Record<string, string> = {
   "Sent back to the rep": "Rep ට ආපහු එව්වා",
   "Ready to collect at the shop": "ෂොප් එකෙන් ගන්න ලෑස්තියි",
   "Delivered to customer": "පාරිභෝගිකයාට භාර දුන්නා",
+  "New NIC: {0}": "අලුත් NIC: {0}",
+  "New NIC (only if it changed)": "අලුත් NIC එක (වෙනස් වුණා නම් විතරයි)",
 };

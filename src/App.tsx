@@ -93,7 +93,7 @@ export const App: React.FC = () => {
       { id: 'branch' as const, label: t('Branch Portal'), icon: Building2, roles: ['admin', 'shop'] },
       { id: 'shops' as const, label: t('Shops & Commission'), icon: Store, roles: ['admin'] },
       { id: 'staff' as const, label: t('Staff'), icon: Users, roles: ['admin'] },
-      { id: 'nic' as const, label: t('NIC Clearance'), icon: FileCheck2, roles: ['admin'] },
+      { id: 'nic' as const, label: t('NIC Clearance'), icon: FileCheck2, roles: ['admin', 'cashier', 'shop'] },
       { id: 'warranty' as const, label: t('Warranty'), icon: ShieldCheck, roles: ['admin', 'cashier', 'shop'] },
     ];
     if (!currentUser) return [];
@@ -242,7 +242,7 @@ export const App: React.FC = () => {
         {activeTab === 'submissions' && <AdminSubmissionsManager />}
         {activeTab === 'shops' && <ShopDirectory />}
         {activeTab === 'staff' && <StaffManager />}
-        {activeTab === 'nic' && <NicClearTracker />}
+        {activeTab === 'nic' && <NicClearTracker currentUser={currentUser} />}
         {activeTab === 'warranty' && <WarrantyCenter currentUser={currentUser} />}
       </main>
 

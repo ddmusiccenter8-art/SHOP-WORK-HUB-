@@ -746,4 +746,6 @@ export const ta: Record<string, string> = {
   "Sent back to the rep": "பிரதிநிதிக்கு திருப்பி அனுப்பப்பட்டது",
   "Ready to collect at the shop": "கடையில் பெறத் தயார்",
   "Delivered to customer": "வாடிக்கையாளரிடம் ஒப்படைக்கப்பட்டது",
+  "New NIC: {0}": "புதிய NIC: {0}",
+  "New NIC (only if it changed)": "புதிய NIC (மாறியிருந்தால் மட்டும்)",
 };

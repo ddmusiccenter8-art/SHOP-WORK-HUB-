@@ -8,17 +8,61 @@ import {
   X
 } from 'lucide-react';
 import { db, collection, addDoc, updateDoc, deleteDoc, doc } from '../../services/firebase';
-import type { NicClearItem } from '../../types';
-import { useBranchSales, useCollection, useMainSales, useShops } from '../../services/liveData';
+import type { AuthUser, MainShopSale, NicClearItem } from '../../types';
+import { useBranchSales, useCollection, useInventory, useMainSales, useShops } from '../../services/liveData';
+import { findSaleByImei } from '../warranty/warrantyModel';
 import { formatDateTime, playSound } from '../../utils';
 import { CameraScannerModal } from '../common/CameraScannerModal';
 
-export const NicClearTracker: React.FC = () => {
-  const t = useT();
-  const nicDocs = useCollection('nic_clear').docs;
-  const shops = useShops();
-  const sales = useBranchSales(shops);
+/**
+ * Head Office (admin, cashiers) also see the main shop bills; a branch or partner shop sees only its own files.
+ * Without a user (old callers) it behaves as before, for the admin.
+ */
+export const NicClearTracker: React.FC<{ currentUser?: AuthUser }> = ({ currentUser }) =>
+  currentUser?.role === 'shop' ? <NicClearWorkspace currentUser={currentUser} mainSales={[]} /> : <NicWithMainSales currentUser={currentUser} />;
+
+const NicWithMainSales: React.FC<{ currentUser?: AuthUser }> = ({ currentUser }) => {
   const mainSales = useMainSales();
+  return <NicClearWorkspace currentUser={currentUser} mainSales={mainSales} />;
+};
+
+const NicClearWorkspace: React.FC<{ currentUser?: AuthUser; mainSales: MainShopSale[] }> = ({ currentUser, mainSales }) => {
+  const t = useT();
+  const allNicDocs = useCollection('nic_clear').docs;
+  const shops = useShops();
+  const allSales = useBranchSales(shops);
+  const inventory = useInventory();
+  const role = currentUser?.role || 'admin';
+  const isShop = role === 'shop';
+
+  // Which shop is signed in (for a branch / partner login)
+  const myShop = useMemo(() => {
+    if (!isShop) return undefined;
+    const email = (currentUser?.email || '').toLowerCase();
+    return shops.find((s) => s.id === currentUser?.shopId || s.email.toLowerCase() === email);
+  }, [shops, currentUser, isShop]);
+  const myKeys = useMemo(
+    () => (myShop ? [myShop.id, myShop.email, myShop.shopName].map((k) => (k || '').toLowerCase().trim()).filter(Boolean) : []),
+    [myShop]
+  );
+  const myShopKey = isShop ? myShop?.id || (currentUser?.email || '').toLowerCase() : 'main';
+  const myShopName = isShop ? myShop?.shopName || currentUser?.shopName || '' : 'Main shop';
+
+  // Admin sees everything; a cashier the main shop files; a shop only its own
+  const nicDocs = useMemo(
+    () =>
+      allNicDocs.filter((d) => {
+        const key = String(d.raw.shopKey || 'main').toLowerCase();
+        if (role === 'admin') return true;
+        if (role === 'cashier') return key === 'main';
+        return key === String(myShopKey).toLowerCase() || myKeys.includes(key);
+      }),
+    [allNicDocs, role, myShopKey, myKeys]
+  );
+  const sales = useMemo(
+    () => (isShop ? allSales.filter((s) => myKeys.includes((s.shopId || '').toLowerCase()) || myKeys.includes((s.shopName || '').toLowerCase())) : role === 'cashier' ? [] : allSales),
+    [allSales, isShop, myKeys, role]
+  );
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'cleared'>('pending');
@@ -28,6 +72,7 @@ export const NicClearTracker: React.FC = () => {
   const [isScannerOpen, setIsScannerOpen] = useState(false);
   const [activeClearingItem, setActiveClearingItem] = useState<NicClearItem | null>(null);
   const [newSpInput, setNewSpInput] = useState('');
+  const [newNicInput, setNewNicInput] = useState('');
 
   // Add Form State
   const [custName, setCustName] = useState('');
@@ -42,6 +87,7 @@ export const NicClearTracker: React.FC = () => {
   // nic_clear records plus the files held on branch sales and main shop bills
   const nicList = useMemo<NicClearItem[]>(() => {
     const held: NicClearItem[] = nicDocs.map((d) => ({ ...(d.raw as unknown as NicClearItem), id: d.id, sourceCollection: 'nic_clear' }));
+    const shopOf = new Map(allSales.map((s) => [s.id, s.shopName]));
     sales.forEach((s) => {
       if (s.rawStatus !== 'NIC Clear Pending' && s.nicClearStatus !== 'Pending' && s.nicClearStatus !== 'Cleared') return;
       held.push({
@@ -57,6 +103,7 @@ export const NicClearTracker: React.FC = () => {
         reason: s.nicClearReason || 'Fintrex / NIC Clearance Hold',
         status: s.nicClearStatus === 'Cleared' ? 'cleared' : 'pending',
         createdAt: s.systemDate,
+        shopName: shopOf.get(s.id) || s.shopName,
       });
     });
     mainSales.forEach((m) => {
@@ -74,10 +121,11 @@ export const NicClearTracker: React.FC = () => {
         reason: m.nicClearReason || 'Fintrex / NIC Clearance Hold',
         status: m.nicClearStatus === 'Cleared' ? 'cleared' : 'pending',
         createdAt: m.date,
+        shopName: 'Main shop',
       });
     });
     return held;
-  }, [nicDocs, sales, mainSales]);
+  }, [nicDocs, sales, mainSales, allSales]);
 
   // Clearing a NIC hold is not a payment. A held branch sale goes back to pending so it still gets
   // settled; any other status is left as it is.
@@ -85,6 +133,17 @@ export const NicClearTracker: React.FC = () => {
     item.sourceCollection === 'sales' && sales.find((s) => s.id === item.id)?.rawStatus === 'NIC Clear Pending'
       ? { status: 'New' }
       : {};
+
+  // Typing / scanning the IMEI fills the customer and SP from the sale (own shop's sales only for a shop)
+  const fillFromSale = (code: string) => {
+    const sale = findSaleByImei(code, mainSales, sales, inventory);
+    if (!sale) return;
+    if (!custName.trim()) setCustName(sale.customerName);
+    if (!custNic.trim()) setCustNic(sale.customerNic);
+    if (!phone.trim()) setPhone(sale.customerPhone);
+    if (!model.trim()) setModel([sale.model, sale.storage].filter(Boolean).join(' - '));
+    if (!oldSp.trim()) setOldSp(sale.spNumber);
+  };
 
   const handleSaveNewRequest = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -105,6 +164,9 @@ export const NicClearTracker: React.FC = () => {
         reason: reason.trim(),
         status: 'pending',
         createdAt: new Date().toISOString(),
+        shopKey: myShopKey,
+        shopName: myShopName,
+        createdBy: currentUser?.displayName || currentUser?.email || '',
       });
       playSound('success');
       setCustName('');
@@ -132,21 +194,25 @@ export const NicClearTracker: React.FC = () => {
       if (activeClearingItem.sourceCollection === 'nic_clear') {
         await updateDoc(targetRef, {
           newSpNumber: newSpInput.trim(),
+          ...(newNicInput.trim() ? { newCustomerNic: newNicInput.trim() } : {}),
           status: 'cleared',
           clearedAt: new Date().toISOString(),
+          clearedBy: currentUser?.displayName || currentUser?.email || '',
         });
       } else {
         await updateDoc(targetRef, {
           newSpNumber: newSpInput.trim(),
           spNumber: newSpInput.trim(),
           nicClearStatus: 'Cleared',
+          ...(newNicInput.trim() ? { newCustomerNic: newNicInput.trim() } : {}),
           ...statusAfterHold(activeClearingItem),
           clearedAt: new Date().toISOString(),
         });
       }
       playSound('success');
-            setActiveClearingItem(null);
+      setActiveClearingItem(null);
       setNewSpInput('');
+      setNewNicInput('');
     } catch (err) {
       alert(t('Could not save: {0}', String(err)));
     }
@@ -275,12 +341,14 @@ export const NicClearTracker: React.FC = () => {
                   </div>
                 )}
                 <div className="text-[10px] text-slate-400">{formatDateTime(item.createdAt)}</div>
+                {!isShop && item.shopName && <div className="text-[10px] font-semibold text-blue-700">{item.shopName}</div>}
               </div>
 
               <div className="flex-1 md:px-4 space-y-0.5">
                 <div className="font-bold text-slate-900">{item.customerName}</div>
                 <div className="font-mono text-slate-500 text-[11px]">{t('NIC: {0} {1}', item.customerNic, item.phone ? t('• Tel: {0}', item.phone) : '')}
                 </div>
+                {item.newCustomerNic && <div className="font-mono text-emerald-700 text-[11px] font-bold">{t('New NIC: {0}', item.newCustomerNic)}</div>}
                 <div className="p-1 bg-amber-50 border border-amber-200 rounded text-amber-900 text-[11px] font-medium mt-1">{t('Reason: {0}', item.reason)}
                 </div>
               </div>
@@ -311,14 +379,16 @@ export const NicClearTracker: React.FC = () => {
                     className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-[11px] font-bold shadow-xs transition"
                   >{t('Enter new SP')}</button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => handleDelete(item)}
-                  className="p-1 text-slate-400 hover:text-red-600 transition"
-                  title={t('Delete')}
-                >
-                  &times;
-                </button>
+                {role === 'admin' && (
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(item)}
+                    className="p-1 text-slate-400 hover:text-red-600 transition"
+                    title={t('Delete')}
+                  >
+                    &times;
+                  </button>
+                )}
               </div>
             </div>
           ))
@@ -407,6 +477,7 @@ export const NicClearTracker: React.FC = () => {
                   required
                   value={imei}
                   onChange={(e) => setImei(e.target.value)}
+                  onBlur={(e) => fillFromSale(e.target.value)}
                   placeholder="867555..."
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-mono"
                 />
@@ -459,6 +530,17 @@ export const NicClearTracker: React.FC = () => {
                 onChange={(e) => setNewSpInput(e.target.value)}
                 placeholder="e.g. SP-998822"
                 className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-mono font-bold text-emerald-800"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-slate-700 block mb-1">{t('New NIC (only if it changed)')}</label>
+              <input
+                type="text"
+                value={newNicInput}
+                onChange={(e) => setNewNicInput(e.target.value)}
+                placeholder={activeClearingItem.customerNic}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-mono"
               />
             </div>
 
