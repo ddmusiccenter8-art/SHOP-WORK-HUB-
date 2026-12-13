@@ -381,6 +381,8 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
         inventoryDocId: matchedStock?.id || null,
         spNumber: spNumber.trim(),
         ...(!isCash && tenureMonths > 0 ? { tenureMonths } : {}),
+        // Warranty from the stock item (12 months when it is not one of our stock phones)
+        warrantyMonths: matchedStock?.warrantyMonths ?? 12,
         ...(!isCash && monthlyRental > 0 ? { monthlyRental: roundCurrency(monthlyRental) } : {}),
         status: isCash ? 'Cash Payment Pending' : 'New',
         paymentStatus: 'Pending',

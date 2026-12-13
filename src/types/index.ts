@@ -21,6 +21,8 @@ export interface InventoryItem {
   saleDocId?: string;
   /** The branch / shop that sold it */
   soldByShop?: string;
+  /** Warranty given with this phone, in months (default 12) */
+  warrantyMonths?: number;
   notes?: string;
   /** Supplied by a finance company (Dialog Lesi Pay): no cost of ours, price is entered when it is sold */
   companySupplied?: boolean;
@@ -100,6 +102,8 @@ export interface SaleSubmission {
   tenureMonths?: number;
   /** Monthly installment amount the finance system gave */
   monthlyRental?: number;
+  /** Warranty on the phone, in months (from the stock item) */
+  warrantyMonths?: number;
 }
 
 export interface RegisteredShop {

@@ -52,6 +52,18 @@ interface BillLineItem {
 
 const TENURE_MONTH_CHOICES = [3, 6, 9, 12, 15, 18, 24] as const;
 
+/** The bill's warranty choice for the warranty set on the stock item (12 months when not set). */
+const warrantyLabelFor = (months?: number): string => {
+  if (months === undefined) return '1 Year Company';
+  if (months === 0) return 'No Warranty';
+  if (months === 24) return '2 Years Company';
+  if (months === 12) return '1 Year Company';
+  if (months === 6) return '6 Months Company';
+  if (months === 3) return '3 Months Warranty';
+  if (months === 1) return '1 Month Checking';
+  return months % 12 === 0 ? `${months / 12} Years Company` : `${months} Months Company`;
+};
+
 const WARRANTY_OPTIONS = [
   '1 Year Company',
   '6 Months Company',
@@ -206,7 +218,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
         color: item?.color || '',
         mrp: item?.mrp || 0,
         buyPrice: item?.buyPrice || 0,
-        warranty: '1 Year Company',
+        warranty: warrantyLabelFor(item?.warrantyMonths),
         inventoryDocId: item?.id,
         // Phones the company supplied have no buying cost of ours
         companySupplied: item ? lesiStock : modeRate > 0,
@@ -857,7 +869,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                               onChange={(e) => updateBillItem(item.tempId, { warranty: e.target.value })}
                               className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-xl text-xs font-medium focus:outline-none focus:ring-2 focus:ring-red-500"
                             >
-                              {WARRANTY_OPTIONS.map((w) => (
+                              {Array.from(new Set<string>([item.warranty, ...WARRANTY_OPTIONS])).map((w) => (
                                 <option key={w} value={w}>
                                   {w}
                                 </option>

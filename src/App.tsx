@@ -1,4 +1,14 @@
 import { UpdateBanner } from './components/common/UpdateBanner';
+import { WarrantyCenter } from './components/warranty/WarrantyCenter';
+import { WarrantyTrackPage } from './components/warranty/WarrantyTrackPage';
+
+const trackToken = (() => {
+  try {
+    return new URLSearchParams(window.location.search).get('track') || '';
+  } catch {
+    return '';
+  }
+})();
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Smartphone,
@@ -8,6 +18,7 @@ import {
   Store,
   Users,
   FileCheck2,
+  ShieldCheck,
   LayoutDashboard,
   LogOut,
   KeyRound,
@@ -30,7 +41,7 @@ import { ConnectionNotice } from './components/layout/ConnectionNotice';
 import { stopLiveData } from './services/liveData';
 import { useT } from './i18n';
 
-export type ActiveTab = 'pos' | 'inventory' | 'branch' | 'submissions' | 'profit' | 'shops' | 'staff' | 'nic';
+export type ActiveTab = 'pos' | 'inventory' | 'branch' | 'submissions' | 'profit' | 'shops' | 'staff' | 'nic' | 'warranty';
 
 const homeTabFor = (role: AuthUser['role']): ActiveTab =>
   role === 'shop' ? 'branch' : role === 'admin' ? 'profit' : 'pos';
@@ -83,10 +94,16 @@ export const App: React.FC = () => {
       { id: 'shops' as const, label: t('Shops & Commission'), icon: Store, roles: ['admin'] },
       { id: 'staff' as const, label: t('Staff'), icon: Users, roles: ['admin'] },
       { id: 'nic' as const, label: t('NIC Clearance'), icon: FileCheck2, roles: ['admin'] },
+      { id: 'warranty' as const, label: t('Warranty'), icon: ShieldCheck, roles: ['admin', 'cashier', 'shop'] },
     ];
     if (!currentUser) return [];
     return allItems.filter(item => item.roles.includes(currentUser.role));
   }, [currentUser, t]);
+
+  // A customer's repair tracking link works without logging in
+  if (trackToken) {
+    return <WarrantyTrackPage token={trackToken} />;
+  }
 
   if (isInitializing) {
     return (
@@ -226,6 +243,7 @@ export const App: React.FC = () => {
         {activeTab === 'shops' && <ShopDirectory />}
         {activeTab === 'staff' && <StaffManager />}
         {activeTab === 'nic' && <NicClearTracker />}
+        {activeTab === 'warranty' && <WarrantyCenter currentUser={currentUser} />}
       </main>
 
       {/* Footer */}

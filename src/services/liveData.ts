@@ -16,7 +16,8 @@ export type LiveCollection =
   | 'registered_shops'
   | 'staff_profiles'
   | 'nic_clear'
-  | 'pos_finance_companies';
+  | 'pos_finance_companies'
+  | 'warranty_claims';
 
 export interface RawDoc {
   id: string;

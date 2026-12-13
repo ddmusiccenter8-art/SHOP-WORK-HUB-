@@ -59,6 +59,8 @@ export const InventoryManager: React.FC = () => {
   const [brand, setBrand] = useState('');
   const [model, setModel] = useState('');
   const [storage, setStorage] = useState('4+128GB');
+  // Warranty for this batch of phones; starts on the day each phone is sold
+  const [warrantyMonths, setWarrantyMonths] = useState<number>(12);
   const [color, setColor] = useState('');
   const [buyPrice, setBuyPrice] = useState<number>(0);
   const [mrp, setMrp] = useState<number>(0);
@@ -192,6 +194,7 @@ export const InventoryManager: React.FC = () => {
             buyPrice: isLesiStock ? 0 : buyPrice || 0,
             mrp: isLesiStock ? 0 : mrp || buyPrice || 0,
             ...(isLesiStock ? { companySupplied: true, stockType: 'lesi_pay', supplier: LESI_PAY } : {}),
+            warrantyMonths,
             status: 'Available',
             shop: 'Head Office',
             currentLocation: 'Head Office',
@@ -412,6 +415,22 @@ export const InventoryManager: React.FC = () => {
                 placeholder="e.g. Midnight Black"
                 className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm"
               />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-slate-600 block mb-1">{t('Warranty')}</label>
+              <select
+                value={warrantyMonths}
+                onChange={(e) => setWarrantyMonths(Number(e.target.value))}
+                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm"
+              >
+                {[0, 1, 3, 6, 12, 18, 24, 36].map((m) => (
+                  <option key={m} value={m}>
+                    {m === 0 ? t('No warranty') : m % 12 === 0 ? t('{0} year(s)', m / 12) : t('{0} months', m)}
+                  </option>
+                ))}
+              </select>
+              <p className="text-[10px] text-slate-500 mt-0.5">{t('Starts on the day the phone is sold.')}</p>
             </div>
           </div>
 
