@@ -658,4 +658,6 @@ export const ta: Record<string, string> = {
   "Checking...": "சரிபார்க்கிறது...",
   "This person is already in the list.": "இவர் ஏற்கனவே பட்டியலில் உள்ளார்.",
   "Already in the list with a similar name:": "ஒத்த பெயரில் ஏற்கனவே பட்டியலில் உள்ளனர்:",
+  "This phone has not been transferred to your shop. Ask the main shop to transfer it first.": "இந்த போன் உங்கள் கடைக்கு மாற்றப்படவில்லை. முதலில் பிரதான கடையிடம் மாற்றச் சொல்லுங்கள்.",
+  "Sold at {0}": "{0} இல் விற்கப்பட்டது",
 };

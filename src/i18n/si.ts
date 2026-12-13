@@ -658,4 +658,6 @@ export const si: Record<string, string> = {
   "Checking...": "පරීක්ෂා කරනවා...",
   "This person is already in the list.": "මේ කෙනා දැනටමත් list එකේ ඉන්නවා.",
   "Already in the list with a similar name:": "සමාන නමකින් දැනටමත් list එකේ ඉන්නවා:",
+  "This phone has not been transferred to your shop. Ask the main shop to transfer it first.": "මේ ෆෝන් එක ඔයාගේ ෂොප් එකට transfer කරලා නැහැ. කලින් ප්‍රධාන ෂොප් එකෙන් transfer කරගන්න.",
+  "Sold at {0}": "{0} එකේ විකුණුවා",
 };

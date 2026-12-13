@@ -472,6 +472,7 @@ export function normalizeInventory(id: string, raw: Record<string, unknown>): In
     timestampMs: ts,
     soldDate: raw.soldDate ? String(raw.soldDate) : (raw.soldAt ? toIsoDateTime(raw.soldAt) : undefined),
     saleDocId: raw.saleDocId ? String(raw.saleDocId) : (raw.salesDocId ? String(raw.salesDocId) : undefined),
+    soldByShop: raw.soldByShop ? String(raw.soldByShop) : undefined,
     notes: raw.notes ? String(raw.notes) : undefined,
     companySupplied:
       raw.companySupplied === true ||

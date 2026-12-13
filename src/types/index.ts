@@ -19,6 +19,8 @@ export interface InventoryItem {
   timestampMs: number;
   soldDate?: string;
   saleDocId?: string;
+  /** The branch / shop that sold it */
+  soldByShop?: string;
   notes?: string;
   /** Supplied by a finance company (Dialog Lesi Pay): no cost of ours, price is entered when it is sold */
   companySupplied?: boolean;

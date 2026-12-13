@@ -70,7 +70,7 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       const matchImei = item.imei?.toLowerCase().includes(q) || item.imei2?.toLowerCase().includes(q);
-      const matchLoc = item.currentLocation?.toLowerCase().includes(q);
+      const matchLoc = item.currentLocation?.toLowerCase().includes(q) || item.soldByShop?.toLowerCase().includes(q);
       return matchImei || matchLoc;
     }
     return true;
@@ -435,7 +435,11 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
                     <div className="flex items-center justify-between sm:justify-end gap-3 sm:gap-5 pl-7 sm:pl-0">
                       <div className="font-semibold text-slate-800 flex items-center gap-1 min-w-0 truncate">
                         <Building2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                        <span className="truncate">{item.currentLocation || t('Head Office')}</span>
+                        <span className="truncate">
+                          {item.soldByShop && isSoldStatus(item.status)
+                            ? t('Sold at {0}', item.soldByShop)
+                            : item.currentLocation || t('Head Office')}
+                        </span>
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">

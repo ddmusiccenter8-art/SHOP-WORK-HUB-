@@ -166,34 +166,32 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
       status: 'active',
       createdAt: '',
     };
-    if (isOwnBranch) {
-      // Our own branches see all Head Office stock (our phones + Dialog Lesi Pay phones),
-      // except phones already sent to a partner shop.
-      const partnerKeys = new Set(
-        shops
-          .filter((s) => s.ownership !== 'own')
-          .flatMap((s) => [s.shopName.toLowerCase().trim(), s.email.toLowerCase().trim()])
-          .filter(Boolean)
-      );
-      return allInventory.filter((item) => {
-        const loc = (item.currentLocation || item.shop || '').toLowerCase().trim();
-        return !partnerKeys.has(loc) || doesInventoryMatchShop(item, targetShop, shops);
-      });
-    }
+    // Every shop (our branches and partners) sees only the phones the main shop transferred to it
     return allInventory.filter(item => doesInventoryMatchShop(item, targetShop, shops));
-  }, [allInventory, shops, activeShop, activeShopName, currentUserEmail, isHeadOfficeAdminView, isOwnBranch]);
+  }, [allInventory, shops, activeShop, activeShopName, currentUserEmail, isHeadOfficeAdminView]);
   const [stockSearch, setStockSearch] = useState('');
 
-  // Check IMEI across ALL Head Office inventory (not sold) so HO stock auto-detects reliably
+  // The IMEI fills the form only from phones transferred to this shop
   const matchedInventoryItem = useMemo(() => {
     const clean = imei.trim();
     if (!clean) return undefined;
+    return branchStock.find(
+      (i) =>
+        (i.imei === clean || i.imei2 === clean) &&
+        !String(i.status || '').toLowerCase().includes('sold')
+    );
+  }, [branchStock, imei]);
+
+  // Our phone that is still somewhere else (main shop or another shop): it cannot be sold here
+  const notTransferredItem = useMemo(() => {
+    const clean = imei.trim();
+    if (!clean || matchedInventoryItem) return undefined;
     return allInventory.find(
       (i) =>
         (i.imei === clean || i.imei2 === clean) &&
         !String(i.status || '').toLowerCase().includes('sold')
     );
-  }, [allInventory, imei]);
+  }, [allInventory, imei, matchedInventoryItem]);
 
   const alreadySoldInventoryItem = useMemo(() => {
     const clean = imei.trim();
@@ -234,11 +232,6 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
     setImei(clean);
     if (!clean) return;
     const stockItem =
-      allInventory.find(
-        (i) =>
-          (i.imei === clean || i.imei2 === clean) &&
-          !String(i.status || '').toLowerCase().includes('sold')
-      ) ||
       branchStock.find(
         (i) =>
           (i.imei === clean || i.imei2 === clean) &&
@@ -308,6 +301,10 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
     }
     if (alreadySoldInventoryItem) {
       alert(t('IMEI {0} is already sold.', imei.trim()));
+      return;
+    }
+    if (notTransferredItem) {
+      alert(t('This phone has not been transferred to your shop. Ask the main shop to transfer it first.'));
       return;
     }
     const earlier = imei.trim() && allSales.find((s) => s.imei === imei.trim() && s.status !== 'rejected');
@@ -408,6 +405,7 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
             soldDate: now.toISOString(),
             salesDocId: saleDocRef.id,
             saleDocId: saleDocRef.id,
+            soldByShop: activeShopName,
           });
         }
       });
@@ -990,6 +988,10 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
           {/* What this sale means for the shop */}
           {alreadySoldInventoryItem ? (
             <div className="p-3.5 rounded-2xl border bg-rose-50 border-rose-300 text-rose-900 text-xs font-bold">{t('IMEI {0} is already sold.', imei)}</div>
+          ) : notTransferredItem ? (
+            <div className="p-3.5 rounded-2xl border bg-rose-50 border-rose-300 text-rose-900 text-xs font-bold">
+              {t('This phone has not been transferred to your shop. Ask the main shop to transfer it first.')}
+            </div>
           ) : (
             (matchedInventoryItem || (mrp > 0 && loanType !== 'Cash Sale')) && (
               <div className="p-3.5 rounded-2xl border bg-slate-50 border-slate-200 text-slate-800 text-xs space-y-2">
@@ -1066,14 +1068,10 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 pb-3">
           <div>
             <h3 className="text-base font-bold text-slate-900">
-              {isOwnBranch
-                ? t('Head office stock ({0})', branchStock.filter(i => !isSoldStatus(i.status)).length)
-                : t('Phones in this shop ({0})', branchStock.filter(i => !isSoldStatus(i.status)).length)}
+              {t('Phones in this shop ({0})', branchStock.filter(i => !isSoldStatus(i.status)).length)}
             </h3>
             <p className="text-xs text-slate-500">
-              {isOwnBranch
-                ? t('All our phones. Type or scan the IMEI, or press Sell, to fill in the form.')
-                : t('Sent by the main shop. Press Sell to fill in the form.')}
+              {t('Sent by the main shop. Press Sell to fill in the form.')}
             </p>
           </div>
           <div className="relative">
