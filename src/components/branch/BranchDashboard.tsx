@@ -114,6 +114,9 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
   const [correctionMrp, setCorrectionMrp] = useState<number>(0);
   const [correctionDownPayment, setCorrectionDownPayment] = useState<number>(0);
   const [correctionDocFee, setCorrectionDocFee] = useState<number>(0);
+  // The rest of the sale form, so a sent-back sale can be fixed in full (SP number, months, monthly rental...)
+  const [correctionExtra, setCorrectionExtra] = useState({ storage: '', spNumber: '', tenureMonths: 0, monthlyRental: 0, enteredBy: '' });
+  const setExtra = (patch: Partial<typeof correctionExtra>) => setCorrectionExtra((prev) => ({ ...prev, ...patch }));
   const [isResubmitting, setIsResubmitting] = useState(false);
 
   // Active Shop Details
@@ -455,6 +458,13 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
     setCorrectionMrp(Number(sale.mrp) || 0);
     setCorrectionDownPayment(Number(sale.downPayment) || 0);
     setCorrectionDocFee(Number(sale.docFee ?? sale.document) || 0);
+    setCorrectionExtra({
+      storage: sale.storage || '',
+      spNumber: sale.spNumber || '',
+      tenureMonths: Number(sale.tenureMonths) || 0,
+      monthlyRental: Number(sale.monthlyRental) || 0,
+      enteredBy: sale.enteredBy || '',
+    });
   };
 
   // Submit Correction
@@ -512,6 +522,13 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
           phone: correctionPhone.trim(),
           model: correctionModel.trim(),
           imei: newImei,
+          storage: correctionExtra.storage.trim(),
+          spNumber: correctionExtra.spNumber.trim(),
+          tenureMonths: !isCash && correctionExtra.tenureMonths > 0 ? correctionExtra.tenureMonths : null,
+          monthlyRental: !isCash && correctionExtra.monthlyRental > 0 ? roundCurrency(correctionExtra.monthlyRental) : null,
+          ...(correctionExtra.enteredBy.trim()
+            ? { enteredBy: correctionExtra.enteredBy.trim(), ...(isOwnBranch ? { staffName: correctionExtra.enteredBy.trim() } : {}) }
+            : {}),
           ...(moneyChanged ? money : {}),
           ...(imeiChanged ? { inventoryDocId: newStock?.id || null, buyPrice: newStock?.buyPrice || null } : {}),
           status: isCash ? 'Cash Payment Pending' : 'New',
@@ -1337,11 +1354,12 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
 
       {/* Two-Way Correction Modal */}
       {correctingSale && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="bg-white rounded-3xl p-6 max-w-lg w-full space-y-4 shadow-2xl border border-slate-200">
+        <div className="fixed inset-0 z-[60] flex items-start sm:items-center justify-center p-4 bg-black/60 backdrop-blur-sm overflow-y-auto">
+          <div className="bg-white rounded-3xl p-6 max-w-2xl w-full space-y-4 shadow-2xl border border-slate-200 my-auto">
             <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
               <AlertCircle className="w-5 h-5 text-red-600" />
               <h3 className="text-base font-bold text-slate-900">{t('Correct this sale')}</h3>
+              <span className="ml-auto text-[11px] font-semibold text-slate-500">{correctingSale.loanType}</span>
             </div>
 
             {correctingSale.correctionReason && (
@@ -1421,14 +1439,88 @@ export const BranchDashboard: React.FC<BranchDashboardProps> = ({
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="sm:col-span-2">
+                  <label className="text-slate-600 block mb-1 font-semibold">{t('IMEI')}</label>
+                  <input
+                    type="text"
+                    value={correctionImei}
+                    onChange={(e) => setCorrectionImei(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="text-slate-600 block mb-1 font-semibold">{t('Storage')}</label>
+                  <input
+                    type="text"
+                    value={correctionExtra.storage}
+                    onChange={(e) => setExtra({ storage: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
+                  />
+                </div>
+              </div>
+
+              {!isCashSaleSubmission(correctingSale) && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-3 bg-blue-50/60 border border-blue-200 rounded-2xl">
+                  <div>
+                    <label className="text-slate-600 block mb-1 font-semibold">{t('SP number')}</label>
+                    <input
+                      type="text"
+                      value={correctionExtra.spNumber}
+                      onChange={(e) => setExtra({ spNumber: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-slate-600 block mb-1 font-semibold">{t('Installment period')}</label>
+                    <select
+                      value={correctionExtra.tenureMonths}
+                      onChange={(e) => setExtra({ tenureMonths: Number(e.target.value) || 0 })}
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm"
+                    >
+                      <option value={0}>{t('Choose months')}</option>
+                      {[3, 6, 9, 12, 15, 18, 24, 30, 36].map((mo) => (
+                        <option key={mo} value={mo}>{t('{0} months', mo)}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-slate-600 block mb-1 font-semibold">{t('Monthly installment (from the finance system)')}</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={correctionExtra.monthlyRental || ''}
+                      onChange={(e) => setExtra({ monthlyRental: parseFloat(e.target.value) || 0 })}
+                      placeholder="0.00"
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-semibold"
+                    />
+                  </div>
+                </div>
+              )}
+
               <div>
-                <label className="text-slate-600 block mb-1 font-semibold">{t('IMEI')}</label>
-                <input
-                  type="text"
-                  value={correctionImei}
-                  onChange={(e) => setCorrectionImei(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-mono"
-                />
+                <label className="text-slate-600 block mb-1 font-semibold">{t('Sold by (staff name) *')}</label>
+                {pickFromStaffList ? (
+                  <select
+                    value={ourStaffNames.includes(correctionExtra.enteredBy) ? correctionExtra.enteredBy : ''}
+                    onChange={(e) => setExtra({ enteredBy: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
+                  >
+                    <option value="">{t('Choose staff member')}</option>
+                    {ourStaffNames.map((n) => (
+                      <option key={n} value={n}>{n}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    list="branch-staff-names"
+                    value={correctionExtra.enteredBy}
+                    onChange={(e) => setExtra({ enteredBy: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
+                  />
+                )}
               </div>
             </div>
 
