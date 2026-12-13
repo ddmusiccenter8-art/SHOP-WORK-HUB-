@@ -77,24 +77,32 @@ function drawInvoice(ctx: CanvasRenderingContext2D, m: InvoiceModel, logo: HTMLI
     ctx.drawImage(logo, L, y, w, h);
   }
   font(22, 800);
-  text(fit(m.shopName.toUpperCase(), 420), R, y + 22, 'right');
+  text(fit((m.headOffice ? MAIN_BRANCH.name : m.shopName).toUpperCase(), 420), R, y + 22, 'right');
   font(12);
   let hy = y + 40;
-  if (m.shopAddress) {
-    text(fit(m.shopAddress, 420), R, hy, 'right', '#334155');
+  if (m.headOffice) {
+    // Main shop bill: our own company is the shop, shown as Head Office
+    font(12, 700);
+    text('Head Office', R, hy, 'right');
+    font(11);
+    hy += 15;
+  } else {
+    if (m.shopAddress) {
+      text(fit(m.shopAddress, 420), R, hy, 'right', '#334155');
+      hy += 16;
+    }
+    if (m.shopPhone) {
+      text(`Tel: ${m.shopPhone}`, R, hy, 'right', '#334155');
+      hy += 16;
+    }
+    hy += 4;
+    line(R - 320, hy, R, hy, '#cbd5e1', 1, [3, 3]);
     hy += 16;
+    font(11, 700);
+    text(`${MAIN_BRANCH.name} - Main Branch`, R, hy, 'right');
+    font(11);
+    hy += 15;
   }
-  if (m.shopPhone) {
-    text(`Tel: ${m.shopPhone}`, R, hy, 'right', '#334155');
-    hy += 16;
-  }
-  hy += 4;
-  line(R - 320, hy, R, hy, '#cbd5e1', 1, [3, 3]);
-  hy += 16;
-  font(11, 700);
-  text(`${MAIN_BRANCH.name} - Main Branch`, R, hy, 'right');
-  font(11);
-  hy += 15;
   text(`BR No: ${MAIN_BRANCH.br}`, R, hy, 'right', '#334155');
   hy += 15;
   text(`Email: ${MAIN_BRANCH.email}`, R, hy, 'right', '#334155');
@@ -189,15 +197,25 @@ function drawInvoice(ctx: CanvasRenderingContext2D, m: InvoiceModel, logo: HTMLI
   text(`Rs. ${money(m.subTotal)}`, R, ty, 'right');
   ty += 10;
   line(TL, ty, R, ty);
+  if (m.discount > 0) {
+    ty += 20;
+    font(12, 700);
+    text(m.discountLabel || 'Discount:', TL, ty, 'left', '#be123c');
+    text(`- Rs. ${money(m.discount)}`, R, ty, 'right', '#be123c');
+    ty += 8;
+    line(TL, ty, R, ty);
+  }
   ty += 24;
   font(14, 800);
   text('GRAND TOTAL:', TL, ty);
-  text(`Rs. ${money(m.subTotal)}`, R, ty, 'right');
+  text(`Rs. ${money(m.grandTotal)}`, R, ty, 'right');
   m.payments.forEach((p) => {
     ty += p.due ? 22 : 18;
     font(12, p.due ? 700 : 600);
     const color = p.due ? '#dc2626' : '#0f172a';
-    text(fit(p.label, 220), TL, ty, 'left', color);
+    // Long labels (e.g. "12 Months Installment (Fintrex Loan)") get a smaller font before being cut
+    if (ctx.measureText(p.label).width > 230) font(10.5, p.due ? 700 : 600);
+    text(fit(p.label, 236), TL, ty, 'left', color);
     text(`Rs. ${money(p.amount)}`, R, ty, 'right', color);
   });
   y = Math.max(y, ty) + 60;
@@ -221,9 +239,15 @@ function drawInvoice(ctx: CanvasRenderingContext2D, m: InvoiceModel, logo: HTMLI
   // Footer
   y += 110;
   font(13, 400, 'italic');
-  text(`Thank you for doing business with ${m.shopName}!`, A4_W / 2, y, 'center', '#64748b');
+  text(`Thank you for doing business with ${m.headOffice ? 'Methmi Mobile' : m.shopName}!`, A4_W / 2, y, 'center', '#64748b');
   font(10);
-  text(`${m.shopName} • Main branch: ${MAIN_BRANCH.name} • ${MAIN_BRANCH.web}`, A4_W / 2, y + 16, 'center', '#94a3b8');
+  text(
+    m.headOffice ? `${MAIN_BRANCH.name} • Head Office • ${MAIN_BRANCH.web}` : `${m.shopName} • Main branch: ${MAIN_BRANCH.name} • ${MAIN_BRANCH.web}`,
+    A4_W / 2,
+    y + 16,
+    'center',
+    '#94a3b8'
+  );
 }
 
 /** One-page PDF holding one JPEG, sized to A4. */

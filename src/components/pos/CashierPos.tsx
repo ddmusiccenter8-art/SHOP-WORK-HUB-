@@ -25,7 +25,8 @@ import { localDateStr, shiftDay, useToday } from '../../utils/dates';
 import { LESI_PAY, isCompanyStock, isLesiPay } from '../../utils/profit';
 import { CameraScannerModal } from '../common/CameraScannerModal';
 import { StatCard } from '../common/StatCard';
-import { PrintableInvoice } from './PrintableInvoice';
+import { BranchInvoiceModal } from '../branch/BranchInvoice';
+import { mainSaleInvoiceModel } from './posInvoiceModel';
 
 interface CashierPosProps {
   branchName?: string;
@@ -149,6 +150,9 @@ export const CashierPos: React.FC<CashierPosProps> = ({
   // Modals
   const [isScannerOpen, setIsScannerOpen] = useState(false);
   const [selectedSaleForPrint, setSelectedSaleForPrint] = useState<MainShopSale | null>(null);
+  // The bill window (same design as the branch bills: preview, Share / Download PDF, Print)
+  const [invoiceOpen, setInvoiceOpen] = useState(false);
+  const invoiceModelForPrint = useMemo(() => (selectedSaleForPrint ? mainSaleInvoiceModel(selectedSaleForPrint) : null), [selectedSaleForPrint]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [successBanner, setSuccessBanner] = useState<string | null>(null);
 
@@ -589,7 +593,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
       playSound('success');
       setSuccessBanner(t('Sale saved. Bill {0}', invoiceNo));
       setSelectedSaleForPrint(fullSaleRecord);
-      setTimeout(() => window.print(), 400);
+      setInvoiceOpen(true);
 
       // Reset form
       setBillItems([]);
@@ -649,7 +653,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={() => setInvoiceOpen(true)}
               className="flex items-center gap-1.5 px-3 py-1 bg-emerald-600 text-white rounded-lg text-xs font-bold hover:bg-emerald-700 transition"
             >
               <Printer className="w-4 h-4" />
@@ -1269,7 +1273,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
                         type="button"
                         onClick={() => {
                           setSelectedSaleForPrint(sale);
-                          setTimeout(() => window.print(), 250);
+                          setInvoiceOpen(true);
                         }}
                         className="flex items-center gap-1 px-2 py-1 bg-slate-100 hover:bg-red-50 hover:text-red-600 text-slate-700 rounded-md text-[11px] font-semibold transition"
                         title={t('Print bill')}
@@ -1440,12 +1444,7 @@ export const CashierPos: React.FC<CashierPosProps> = ({
         mode="imei1"
       />
 
-      {/* Hidden/Printable Tax Invoice Area */}
-      {selectedSaleForPrint && (
-        <div className="hidden print:block">
-          <PrintableInvoice sale={selectedSaleForPrint} branchName={branchName} />
-        </div>
-      )}
+      {invoiceOpen && invoiceModelForPrint && <BranchInvoiceModal model={invoiceModelForPrint} onClose={() => setInvoiceOpen(false)} />}
     </div>
   );
 };

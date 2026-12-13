@@ -33,6 +33,14 @@ export interface Line {
   price: number;
 }
 
+/** "Redmi A5 64GB" + "64GB" -> "Redmi A5 64GB" (no storage twice) */
+export const modelWithStorage = (model?: string, storage?: string) => {
+  const m = String(model || '').trim();
+  const s = String(storage || '').trim();
+  if (!s || m.toLowerCase().replace(/\s/g, '').includes(s.toLowerCase().replace(/\s/g, ''))) return m;
+  return [m, s].filter(Boolean).join(' - ');
+};
+
 export interface InvoiceModel {
   isCash: boolean;
   plan: string;
@@ -58,6 +66,12 @@ export interface InvoiceModel {
   soldBy: string;
   /** Payment lines under the grand total; `due` is shown in red */
   payments: Array<{ label: string; amount: number; due?: boolean }>;
+  /** Discount taken off the sub total (main shop cash sales) */
+  discount: number;
+  discountLabel: string;
+  grandTotal: number;
+  /** Main shop bill: our company is the shop itself, shown as Head Office */
+  headOffice?: boolean;
 }
 
 /** Everything the bill shows, worked out once for the screen, the printer and the PDF. */
@@ -71,7 +85,7 @@ export function invoiceModel(sale: SaleSubmission, shop?: RegisteredShop): Invoi
 
   const lines: Line[] = [
     {
-      description: [sale.model, sale.storage].filter(Boolean).join(' - '),
+      description: modelWithStorage(sale.model, sale.storage),
       serial: [sale.imei, sale.imei2].filter(Boolean).join(' / '),
       price,
     },
@@ -123,31 +137,42 @@ export function invoiceModel(sale: SaleSubmission, shop?: RegisteredShop): Invoi
     customerNic: sale.customerNic || '',
     soldBy: sale.enteredBy || '',
     payments,
+    discount: 0,
+    discountLabel: '',
+    grandTotal: subTotal,
   };
 }
 
-/** The printable bill for one branch / partner shop sale, built from what was entered in the form. */
-export const BranchInvoice: React.FC<{ sale: SaleSubmission; shop?: RegisteredShop }> = ({ sale, shop }) => {
-  const { isCash, plan, price, docFee, downPayment, financed, lines, subTotal, shopName, shopAddress, months, notes, date } =
-    invoiceModel(sale, shop);
-
+/** The printable bill, drawn from the invoice figures (branch / partner sale or main shop bill). */
+export const BranchInvoice: React.FC<{ model: InvoiceModel }> = ({ model: m }) => {
   return (
     <div id="branch-invoice" className="bg-white text-slate-900 text-[12px] leading-snug p-8 w-[794px] max-w-full mx-auto print:p-0 print:w-full">
-      {/* Header: the shop first, our company under it as the main branch */}
+      {/* Header: the shop first, our company under it as the main branch (or as Head Office on a main shop bill) */}
       <div className="flex justify-between items-start gap-6 pb-4 border-b border-slate-300">
         <img src={methmiLogo} alt="Methmi Mobile (Pvt) Ltd" className="h-24 w-auto object-contain" />
         <div className="text-right">
-          <div className="text-[22px] font-extrabold tracking-wide uppercase">{shopName}</div>
-          {shopAddress && <div className="text-slate-700">{shopAddress}</div>}
-          {shop?.phone && <div className="text-slate-700">Tel: {shop.phone}</div>}
-          <div className="mt-2 pt-2 border-t border-dashed border-slate-300 text-[11px] text-slate-700 space-y-0.5">
-            <div className="font-bold text-slate-900">
-              {MAIN_BRANCH.name} <span className="font-semibold">- Main Branch</span>
+          <div className="text-[22px] font-extrabold tracking-wide uppercase">{m.headOffice ? MAIN_BRANCH.name : m.shopName}</div>
+          {m.headOffice ? (
+            <div className="text-[11px] text-slate-700 space-y-0.5">
+              <div className="font-bold text-slate-900">Head Office</div>
+              <div>BR No: {MAIN_BRANCH.br}</div>
+              <div>Email: {MAIN_BRANCH.email}</div>
+              <div className="font-semibold">Tel: {MAIN_BRANCH.tel} &bull; {MAIN_BRANCH.address}</div>
             </div>
-            <div>BR No: {MAIN_BRANCH.br}</div>
-            <div>Email: {MAIN_BRANCH.email}</div>
-            <div className="font-semibold">Tel: {MAIN_BRANCH.tel} &bull; {MAIN_BRANCH.address}</div>
-          </div>
+          ) : (
+            <>
+              {m.shopAddress && <div className="text-slate-700">{m.shopAddress}</div>}
+              {m.shopPhone && <div className="text-slate-700">Tel: {m.shopPhone}</div>}
+              <div className="mt-2 pt-2 border-t border-dashed border-slate-300 text-[11px] text-slate-700 space-y-0.5">
+                <div className="font-bold text-slate-900">
+                  {MAIN_BRANCH.name} <span className="font-semibold">- Main Branch</span>
+                </div>
+                <div>BR No: {MAIN_BRANCH.br}</div>
+                <div>Email: {MAIN_BRANCH.email}</div>
+                <div className="font-semibold">Tel: {MAIN_BRANCH.tel} &bull; {MAIN_BRANCH.address}</div>
+              </div>
+            </>
+          )}
         </div>
       </div>
 
@@ -155,16 +180,16 @@ export const BranchInvoice: React.FC<{ sale: SaleSubmission; shop?: RegisteredSh
       <div className="flex justify-between items-start gap-6 mt-6">
         <div>
           <div className="text-[11px] font-bold text-slate-500 uppercase">Billed to:</div>
-          <div className="font-bold text-[13px]">{sale.customerName || 'Cash Customer'}</div>
-          {sale.customerPhone && <div>Phone: {sale.customerPhone}</div>}
-          {sale.customerNic && <div>NIC: {sale.customerNic}</div>}
+          <div className="font-bold text-[13px]">{m.customerName}</div>
+          {m.customerPhone && <div>Phone: {m.customerPhone}</div>}
+          {m.customerNic && <div>NIC: {m.customerNic}</div>}
         </div>
         <div className="text-right">
           <div className="text-[22px] font-bold tracking-widest">TAX INVOICE</div>
-          <div className="font-bold text-red-600">Invoice No: {invoiceNumberFor(sale)}</div>
-          <div className="font-bold">Date: {date}</div>
-          {sale.timestampMs ? <div>Time: {timeOf(sale.timestampMs)}</div> : null}
-          <div className="text-[11px]">Mode: {isCash ? 'Cash' : `${plan} / Cash`}</div>
+          <div className="font-bold text-red-600">Invoice No: {m.invoiceNo}</div>
+          <div className="font-bold">Date: {m.date}</div>
+          {m.time ? <div>Time: {m.time}</div> : null}
+          <div className="text-[11px]">Mode: {m.mode}</div>
         </div>
       </div>
 
@@ -181,7 +206,7 @@ export const BranchInvoice: React.FC<{ sale: SaleSubmission; shop?: RegisteredSh
           </tr>
         </thead>
         <tbody>
-          {lines.map((l, i) => (
+          {m.lines.map((l, i) => (
             <tr key={i} className="border-b border-slate-200">
               <td className="py-2.5 pr-2">{i + 1}</td>
               <td className="py-2.5 pr-2">{l.description}</td>
@@ -197,11 +222,11 @@ export const BranchInvoice: React.FC<{ sale: SaleSubmission; shop?: RegisteredSh
       {/* Notes + totals */}
       <div className="flex justify-between items-start gap-6 mt-5">
         <div className="w-64">
-          {notes.length > 0 && (
+          {m.notes.length > 0 && (
             <>
               <div className="text-[11px] font-bold text-slate-500">Special Note / Instructions:</div>
               <div className="mt-1 p-2.5 bg-blue-50 border border-blue-200 rounded-lg space-y-0.5">
-                {notes.map((n) => (
+                {m.notes.map((n) => (
                   <div key={n}>{n}</div>
                 ))}
               </div>
@@ -211,41 +236,24 @@ export const BranchInvoice: React.FC<{ sale: SaleSubmission; shop?: RegisteredSh
         <div className="w-80 tabular-nums">
           <div className="flex justify-between py-1.5 border-b border-slate-300">
             <span className="font-bold">Sub Total:</span>
-            <span>Rs. {money(subTotal)}</span>
+            <span>Rs. {money(m.subTotal)}</span>
           </div>
+          {m.discount > 0 && (
+            <div className="flex justify-between py-1.5 border-b border-slate-300 text-rose-700">
+              <span className="font-bold">{m.discountLabel || 'Discount:'}</span>
+              <span>- Rs. {money(m.discount)}</span>
+            </div>
+          )}
           <div className="flex justify-between pt-3 text-[14px] font-extrabold">
             <span>GRAND TOTAL:</span>
-            <span>Rs. {money(subTotal)}</span>
+            <span>Rs. {money(m.grandTotal)}</span>
           </div>
-          {isCash ? (
-            <div className="flex justify-between font-semibold">
-              <span>Paid via Cash:</span>
-              <span>Rs. {money(price)}</span>
+          {m.payments.map((p) => (
+            <div key={p.label} className={`flex justify-between ${p.due ? 'font-bold text-red-600 mt-1' : 'font-semibold'}`}>
+              <span>{p.label}</span>
+              <span>Rs. {money(p.amount)}</span>
             </div>
-          ) : (
-            <>
-              {docFee > 0 && (
-                <div className="flex justify-between font-semibold">
-                  <span>Paid via Cash (document):</span>
-                  <span>Rs. {money(docFee)}</span>
-                </div>
-              )}
-              {downPayment > 0 && (
-                <div className="flex justify-between font-semibold">
-                  <span>Paid via Cash (down payment):</span>
-                  <span>Rs. {money(downPayment)}</span>
-                </div>
-              )}
-              <div className="flex justify-between font-semibold">
-                <span>Paid via {months ? `${months} Months Installment` : 'Installment'}{plan ? ` (${plan})` : ''}:</span>
-                <span>Rs. {money(financed)}</span>
-              </div>
-              <div className="flex justify-between font-bold text-red-600 mt-1">
-                <span>Balance / Due (Credit):</span>
-                <span>Rs. {money(financed)}</span>
-              </div>
-            </>
-          )}
+          ))}
         </div>
       </div>
 
@@ -258,27 +266,29 @@ export const BranchInvoice: React.FC<{ sale: SaleSubmission; shop?: RegisteredSh
           <div>3. Goods sold are not returnable or refundable.</div>
         </div>
         <div className="text-center">
-          {sale.enteredBy && <div className="text-[11px] text-slate-600 mb-6">Sold by: {sale.enteredBy}</div>}
+          {m.soldBy && <div className="text-[11px] text-slate-600 mb-6">Sold by: {m.soldBy}</div>}
           <div className="border-t border-slate-900 w-48 pt-1 font-bold">Authorized Signature</div>
         </div>
       </div>
 
       <div className="mt-8 text-center text-slate-500 italic">
-        Thank you for doing business with {shopName}!
+        Thank you for doing business with {m.headOffice ? 'Methmi Mobile' : m.shopName}!
       </div>
       <div className="text-center text-[10px] text-slate-400 mt-1">
-        {shopName} &bull; Main branch: {MAIN_BRANCH.name} &bull; {MAIN_BRANCH.web}
+        {m.headOffice ? `${MAIN_BRANCH.name} • Head Office` : `${m.shopName} • Main branch: ${MAIN_BRANCH.name}`} &bull; {MAIN_BRANCH.web}
       </div>
     </div>
   );
 };
 
 /** Preview with Print / Save as PDF. Opens over the page; only the bill goes to the printer. */
-export const BranchInvoiceModal: React.FC<{ sale: SaleSubmission; shop?: RegisteredShop; onClose: () => void }> = ({
+export const BranchInvoiceModal: React.FC<{ sale?: SaleSubmission; shop?: RegisteredShop; model?: InvoiceModel; onClose: () => void }> = ({
   sale,
   shop,
+  model,
   onClose,
 }) => {
+  const m = React.useMemo(() => model ?? invoiceModel(sale as SaleSubmission, shop), [model, sale, shop]);
   const t = useT();
 
   useEffect(() => {
@@ -296,7 +306,6 @@ export const BranchInvoiceModal: React.FC<{ sale: SaleSubmission; shop?: Registe
   const [preview, setPreview] = useState('');
   useEffect(() => {
     let alive = true;
-    const m = invoiceModel(sale, shop);
     makeInvoicePdf(m, methmiLogo)
       .then(({ blob, image }) => {
         if (!alive) return;
@@ -307,7 +316,7 @@ export const BranchInvoiceModal: React.FC<{ sale: SaleSubmission; shop?: Registe
     return () => {
       alive = false;
     };
-  }, [sale, shop]);
+  }, [m]);
 
   const canShareFile = (() => {
     try {
@@ -332,7 +341,7 @@ export const BranchInvoiceModal: React.FC<{ sale: SaleSubmission; shop?: Registe
   const sharePdf = async () => {
     if (!pdf) return;
     try {
-      await navigator.share({ files: [pdf], title: pdf.name, text: `${invoiceNumberFor(sale)} - ${sale.customerName || ''}`.trim() });
+      await navigator.share({ files: [pdf], title: pdf.name, text: `${m.invoiceNo} - ${m.customerName}`.trim() });
     } catch (err) {
       // Closing the share sheet is not an error; anything else falls back to a download
       if ((err as Error)?.name !== 'AbortError') downloadPdf();
@@ -343,7 +352,7 @@ export const BranchInvoiceModal: React.FC<{ sale: SaleSubmission; shop?: Registe
     document.body.classList.add('printing-invoice');
     const prevTitle = document.title;
     // Browsers use the page title as the PDF file name
-    document.title = `${invoiceNumberFor(sale)} ${sale.customerName || ''}`.trim();
+    document.title = `${m.invoiceNo} ${m.customerName}`.trim();
     setTimeout(() => {
       window.print();
       document.title = prevTitle;
@@ -359,7 +368,7 @@ export const BranchInvoiceModal: React.FC<{ sale: SaleSubmission; shop?: Registe
     >
       <div className="max-w-[830px] mx-auto print:max-w-none">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3 print:hidden">
-          <div className="text-white text-sm font-semibold">{t('Invoice {0}', invoiceNumberFor(sale))}</div>
+          <div className="text-white text-sm font-semibold">{t('Invoice {0}', m.invoiceNo)}</div>
           <div className="flex flex-wrap gap-2">
             {canShareFile && (
               <button
@@ -398,10 +407,10 @@ export const BranchInvoiceModal: React.FC<{ sale: SaleSubmission; shop?: Registe
         {/* On screen: a picture of the PDF, so it looks the same on a phone as on paper.
             For printing: the bill itself. */}
         {preview && (
-          <img src={preview} alt={t('Invoice {0}', invoiceNumberFor(sale))} className="w-full h-auto rounded-xl shadow-xl bg-white print:hidden" />
+          <img src={preview} alt={t('Invoice {0}', m.invoiceNo)} className="w-full h-auto rounded-xl shadow-xl bg-white print:hidden" />
         )}
         <div className={`rounded-xl overflow-hidden shadow-xl print:shadow-none print:rounded-none ${preview ? 'hidden print:block' : ''}`}>
-          <BranchInvoice sale={sale} shop={shop} />
+          <BranchInvoice model={m} />
         </div>
         <p className="text-[11px] text-slate-200 mt-2 print:hidden">
           {canShareFile
