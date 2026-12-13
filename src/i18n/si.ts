@@ -675,4 +675,6 @@ export const si: Record<string, string> = {
   "Making PDF...": "PDF එක හදනවා...",
   "Share sends the PDF to WhatsApp or any app. Download saves it on this device.": "Share එකෙන් PDF එක WhatsApp හෝ වෙන app එකකට යවන්න පුළුවන්. Download එකෙන් මේ device එකේ save වෙනවා.",
   "Download saves the PDF on this device; you can then send it on WhatsApp.": "Download එකෙන් PDF එක මේ device එකේ save වෙනවා; ඊට පස්සේ WhatsApp එකෙන් යවන්න පුළුවන්.",
+  "A new version of the app is ready. Save what you are typing, then reload.": "App එකේ අලුත් version එකක් ලෑස්තියි. Type කරමින් ඉන්න දේ save කරලා reload කරන්න.",
+  "Reload": "Reload",
 };

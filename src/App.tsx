@@ -1,3 +1,4 @@
+import { UpdateBanner } from './components/common/UpdateBanner';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Smartphone,
@@ -113,6 +114,7 @@ export const App: React.FC = () => {
 
   return (
     <div className="min-h-screen flex flex-col">
+      <UpdateBanner />
       {/* Top Navigation Bar */}
       <header className="sticky top-0 z-40 bg-white/85 backdrop-blur-md border-b border-slate-200/80 shadow-xs print:hidden">
         <div className="max-w-7xl mx-auto px-4">

@@ -675,4 +675,6 @@ export const ta: Record<string, string> = {
   "Making PDF...": "PDF தயாராகிறது...",
   "Share sends the PDF to WhatsApp or any app. Download saves it on this device.": "பகிர் மூலம் PDF ஐ WhatsApp அல்லது வேறு செயலிக்கு அனுப்பலாம். பதிவிறக்கு இந்தச் சாதனத்தில் சேமிக்கும்.",
   "Download saves the PDF on this device; you can then send it on WhatsApp.": "பதிவிறக்கு PDF ஐ இந்தச் சாதனத்தில் சேமிக்கும்; பின்னர் WhatsApp இல் அனுப்பலாம்.",
+  "A new version of the app is ready. Save what you are typing, then reload.": "செயலியின் புதிய பதிப்பு தயார். தட்டச்சு செய்வதைச் சேமித்து, மீண்டும் ஏற்றவும்.",
+  "Reload": "மீண்டும் ஏற்று",
 };
