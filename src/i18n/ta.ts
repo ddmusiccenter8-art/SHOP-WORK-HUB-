@@ -770,4 +770,13 @@ export const ta: Record<string, string> = {
   "Customer copy": "வாடிக்கையாளர் பிரதி",
   "Service center copy (with screen lock)": "சேவை மையப் பிரதி (திரைப் பூட்டுடன்)",
   "This copy shows the screen lock. Send it only with the phone to the service center, never to anyone else.": "இந்தப் பிரதியில் திரைப் பூட்டு உள்ளது. போனுடன் சேவை மையத்துக்கு மட்டும் அனுப்பவும், வேறு யாருக்கும் கொடுக்க வேண்டாம்.",
+  "Already in stock: these phones are added as a new arrival of the same model.": "ஏற்கனவே ஸ்டாக்கில் உள்ளது: இந்த போன்கள் அதே மாடலின் புதிய வரவாகச் சேர்க்கப்படும்.",
+  "Arrivals ({0})": "வரவுகள் ({0})",
+  "{0} came • {1} sold • {2} left": "{0} வந்தது • {1} விற்றது • {2} மீதம்",
+  "+{0} older arrivals": "+{0} பழைய வரவுகள்",
+  "Arrivals": "வரவுகள்",
+  "Arrived": "வந்தது",
+  "All arrivals": "அனைத்து வரவுகளும்",
+  "sold": "விற்றது",
+  "Arrived {0}": "வந்தது {0}",
 };

@@ -770,4 +770,13 @@ export const si: Record<string, string> = {
   "Customer copy": "පාරිභෝගිකයාගේ copy එක",
   "Service center copy (with screen lock)": "Service center copy එක (screen lock එකත් එක්ක)",
   "This copy shows the screen lock. Send it only with the phone to the service center, never to anyone else.": "මේ copy එකේ screen lock එක තියෙනවා. ෆෝන් එකත් එක්ක service center එකට විතරක් යවන්න, වෙන කාටවත් දෙන්න එපා.",
+  "Already in stock: these phones are added as a new arrival of the same model.": "දැනටමත් stock එකේ තියෙනවා: මේ ෆෝන් ඒ model එකේම අලුත් arrival එකක් විදියට එකතු වෙනවා.",
+  "Arrivals ({0})": "ආපු වාර ({0})",
+  "{0} came • {1} sold • {2} left": "{0}ක් ආවා • {1}ක් විකුණුවා • {2}ක් ඉතුරුයි",
+  "+{0} older arrivals": "+ තව පරණ arrivals {0}ක්",
+  "Arrivals": "ආපු වාර",
+  "Arrived": "ආපු දිනය",
+  "All arrivals": "ඔක්කොම",
+  "sold": "විකුණුවා",
+  "Arrived {0}": "ආවේ {0}",
 };

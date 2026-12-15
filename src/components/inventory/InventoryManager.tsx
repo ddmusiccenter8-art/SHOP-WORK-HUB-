@@ -26,6 +26,7 @@ import { StatCard } from '../common/StatCard';
 import { ExcelStockUploader } from './ExcelStockUploader';
 import { StockBatchDrawer } from './StockBatchDrawer';
 import { CameraScannerModal } from '../common/CameraScannerModal';
+import { arrivalLabel, arrivalsOf, tidyStorage } from '../../utils/stockArrivals';
 
 interface GroupedStock {
   key: string;
@@ -81,7 +82,8 @@ export const InventoryManager: React.FC = () => {
     inventoryList.forEach(item => {
       const cleanModel = (item.model || 'Unknown').trim();
       const cleanStorage = (item.storage || 'Std').trim();
-      const key = `${cleanModel}__${cleanStorage}`.toLowerCase();
+      // "4+64gb" and "4+64GB" are the same phone, so they share one card
+      const key = `${cleanModel.replace(/\s+/g, ' ')}__${cleanStorage.replace(/\s+/g, '')}`.toLowerCase();
 
       if (!map.has(key)) {
         map.set(key, {
@@ -115,6 +117,18 @@ export const InventoryManager: React.FC = () => {
 
   // Read from live data, so the open panel updates after a transfer or price change
   const activeGroup = groupedStock.find((g) => g.key === activeGroupKey) || null;
+
+  // Names already in stock: suggested while typing, so a re-stock uses the same name and joins the same card
+  const knownModels = useMemo(
+    () => Array.from(new Set(inventoryList.map((i) => (i.model || '').trim()).filter(Boolean))).sort(),
+    [inventoryList]
+  );
+  const knownStorages = useMemo(() => {
+    const m = model.trim().toLowerCase();
+    return Array.from(
+      new Set(inventoryList.filter((i) => !m || (i.model || '').trim().toLowerCase() === m).map((i) => (i.storage || '').trim()).filter(Boolean))
+    ).sort();
+  }, [inventoryList, model]);
 
   // Unique Brands for filtering
   const brands = useMemo(() => {
@@ -183,12 +197,15 @@ export const InventoryManager: React.FC = () => {
       const cleanBrand = brand.trim() || (isLesiStock ? 'Dialog' : 'Generic');
       for (let i = 0; i < finalImeis.length; i += 400) {
         const batch = writeBatch(db);
+        // A model already in stock keeps its first spelling, so the new arrival joins the same card
+        const typed = model.trim();
+        const sameModelName = knownModels.find((k) => k.toLowerCase() === typed.toLowerCase()) || typed;
         finalImeis.slice(i, i + 400).forEach((im) => {
           batch.set(doc(collection(db, 'inventory')), {
             brand: cleanBrand,
             category: isLesiStock ? LESI_PAY : cleanBrand,
-            model: model.trim() || (isLesiStock ? 'Lesi Pay phone' : ''),
-            storage: storage.trim(),
+            model: sameModelName || (isLesiStock ? 'Lesi Pay phone' : ''),
+            storage: tidyStorage(storage.trim()),
             color: color.trim() || '',
             imei: im,
             buyPrice: isLesiStock ? 0 : buyPrice || 0,
@@ -391,8 +408,17 @@ export const InventoryManager: React.FC = () => {
                 value={model}
                 onChange={(e) => setModel(e.target.value)}
                 placeholder="e.g. X5C Plus / Y05"
+                list="stock-model-names"
                 className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm"
               />
+              <datalist id="stock-model-names">
+                {knownModels.map((n) => (
+                  <option key={n} value={n} />
+                ))}
+              </datalist>
+              {knownModels.some((k) => k.toLowerCase() === model.trim().toLowerCase()) && (
+                <p className="text-[10px] text-emerald-700 font-semibold mt-0.5">{t('Already in stock: these phones are added as a new arrival of the same model.')}</p>
+              )}
             </div>
 
             <div>
@@ -401,9 +427,16 @@ export const InventoryManager: React.FC = () => {
                 type="text"
                 value={storage}
                 onChange={(e) => setStorage(e.target.value)}
+                onBlur={(e) => setStorage(tidyStorage(e.target.value))}
                 placeholder="e.g. 4+128GB"
+                list="stock-storage-names"
                 className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm"
               />
+              <datalist id="stock-storage-names">
+                {knownStorages.map((n) => (
+                  <option key={n} value={n} />
+                ))}
+              </datalist>
             </div>
 
             <div>
@@ -581,6 +614,27 @@ export const InventoryManager: React.FC = () => {
                 <span className="flex-1 text-center py-1 px-2 bg-slate-100 text-slate-600 rounded-lg font-semibold">
                   {t('{0} sold', group.soldUnits)}</span>
               </div>
+
+              {/* Each time this model came in */}
+              {(() => {
+                const arrivals = arrivalsOf(group.items);
+                return (
+                  <div className="pt-2 border-t border-slate-100 space-y-1">
+                    <div className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                      {t('Arrivals ({0})', arrivals.length)}
+                    </div>
+                    {arrivals.slice(0, 3).map((a) => (
+                      <div key={a.key} className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="font-semibold text-slate-700 truncate">{arrivalLabel(a)}</span>
+                        <span className="text-slate-500 shrink-0">
+                          {t('{0} came • {1} sold • {2} left', a.total, a.sold, a.available + a.inBranches)}
+                        </span>
+                      </div>
+                    ))}
+                    {arrivals.length > 3 && <div className="text-[10px] text-slate-400">{t('+{0} older arrivals', arrivals.length - 3)}</div>}
+                  </div>
+                );
+              })()}
             </div>
           ))
         )}

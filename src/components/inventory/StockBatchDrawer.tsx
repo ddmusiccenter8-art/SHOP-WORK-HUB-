@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useT } from '../../i18n';
 import {
   X,
@@ -17,6 +17,7 @@ import { db, doc, updateDoc, writeBatch } from '../../services/firebase';
 import { useInventory } from '../../services/liveData';
 import type { InventoryItem, RegisteredShop } from '../../types';
 import { ADMIN_DELETE_PIN, formatLKR, isSoldStatus, playSound } from '../../utils';
+import { arrivalDate, arrivalKey, arrivalLabel, arrivalsOf } from '../../utils/stockArrivals';
 
 interface StockBatchDrawerProps {
   isOpen: boolean;
@@ -43,6 +44,9 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [targetShop, setTargetShop] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  // Which arrival (the day the phones came in) to show
+  const [arrivalFilter, setArrivalFilter] = useState('all');
+  const arrivals = useMemo(() => arrivalsOf(items), [items]);
   const [searchQuery, setSearchQuery] = useState('');
   const [isUpdating, setIsUpdating] = useState(false);
 
@@ -66,6 +70,7 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
 
   // Filter items
   const filteredItems = items.filter((item) => {
+    if (arrivalFilter !== 'all' && arrivalKey(item) !== arrivalFilter) return false;
     if (statusFilter === 'Sold' ? !isSoldStatus(item.status) : statusFilter !== 'all' && item.status !== statusFilter) return false;
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
@@ -271,6 +276,33 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
               />
             </div>
 
+            {/* Arrivals: each time this model came in */}
+            {arrivals.length > 1 && (
+              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={t('Arrivals')}>
+                <span className="text-[10px] font-bold uppercase text-slate-400 mr-1">{t('Arrived')}</span>
+                <button
+                  type="button"
+                  onClick={() => setArrivalFilter('all')}
+                  aria-pressed={arrivalFilter === 'all'}
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-lg ${arrivalFilter === 'all' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'}`}
+                >
+                  {t('All arrivals')}
+                </button>
+                {arrivals.map((a) => (
+                  <button
+                    key={a.key}
+                    type="button"
+                    onClick={() => setArrivalFilter(a.key)}
+                    aria-pressed={arrivalFilter === a.key}
+                    className={`px-2.5 py-1 text-xs font-semibold rounded-lg ${arrivalFilter === a.key ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'}`}
+                    title={t('{0} came • {1} sold • {2} left', a.total, a.sold, a.available + a.inBranches)}
+                  >
+                    {arrivalLabel(a)} ({a.sold}/{a.total} {t('sold')})
+                  </button>
+                ))}
+              </div>
+            )}
+
             {/* Status pills + Select All */}
             <div className="flex flex-wrap items-center gap-1.5">
               {(Object.keys(STATUS_LABELS) as Array<keyof typeof STATUS_LABELS>).map((st) => (
@@ -429,6 +461,7 @@ export const StockBatchDrawer: React.FC<StockBatchDrawerProps> = ({
                           <div className="font-mono text-[11px] text-slate-400 truncate">{t('SIM 2: {0}', item.imei2)}</div>
                         )}
                         <div className="text-[10px] text-slate-400">{t('MRP: {0} • Cost: {1}', formatLKR(item.mrp), formatLKR(item.buyPrice))}</div>
+                        <div className="text-[10px] text-slate-500">{t('Arrived {0}', arrivalLabel({ date: arrivalDate(item), batchName: arrivalKey(item).split('__')[1] }))}</div>
                       </div>
                     </div>
 
